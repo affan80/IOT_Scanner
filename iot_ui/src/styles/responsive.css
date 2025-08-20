@@ -1,0 +1,289 @@
+/* Comprehensive Responsive Design for IoT Scanner */
+
+/* Base responsive styles */
+@media screen and (max-width: 1536px) {
+  /* 2XL screens and below */
+  .max-w-7xl {
+    max-width: 1280px;
+  }
+}
+
+@media screen and (max-width: 1280px) {
+  /* XL screens and below */
+  .max-w-7xl {
+    max-width: 1024px;
+  }
+  
+  .text-6xl {
+    font-size: 4rem;
+  }
+  
+  .text-3xl {
+    font-size: 2.25rem;
+  }
+}
+
+@media screen and (max-width: 1024px) {
+  /* LG screens and below */
+  .max-w-7xl {
+    max-width: 768px;
+  }
+  
+  .text-6xl {
+    font-size: 3rem;
+  }
+  
+  .text-3xl {
+    font-size: 2rem;
+  }
+  
+  .grid.md\:grid-cols-2 {
+    grid-template-columns: 1fr;
+  }
+  
+  .grid.md\:grid-cols-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media screen and (max-width: 768px) {
+  /* MD screens and below */
+  .max-w-7xl {
+    max-width: 640px;
+  }
+  
+  .text-6xl {
+    font-size: 2.5rem;
+  }
+  
+  .text-3xl {
+    font-size: 1.75rem;
+  }
+  
+  .px-4 {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  
+  .py-8 {
+    padding-top: 2rem;
+    padding-bottom: 2rem;
+  }
+  
+  .p-8 {
+    padding: 1.5rem;
+  }
+  
+  .flex.space-x-4 {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  /* SM screens and below */
+  .max-w-7xl {
+    max-width: 100%;
+  }
+  
+  .text-6xl {
+    font-size: 2rem;
+  }
+  
+  .text-3xl {
+    font-size: 1.5rem;
+  }
+  
+  .text-xl {
+    font-size: 1rem;
+  }
+  
+  .p-8 {
+    padding: 1rem;
+  }
+  
+  .p-6 {
+    padding: 0.75rem;
+  }
+  
+  .grid {
+    gap: 1rem;
+  }
+  
+  .flex {
+    flex-direction: column;
+  }
+  
+  .space-x-4 {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  /* XS screens and below */
+  .text-6xl {
+    font-size: 1.75rem;
+  }
+  
+  .text-3xl {
+    font-size: 1.25rem;
+  }
+  
+  .text-2xl {
+    font-size: 1.125rem;
+  }
+  
+  .p-8 {
+    padding: 0.75rem;
+  }
+  
+  .p-6 {
+    padding: 0.5rem;
+  }
+  
+  .px-4 {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+  
+  .py-8 {
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+  }
+  
+  .w-full {
+    width: 100%;
+  }
+  
+  .max-w-7xl {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+}
+
+/* Tablet specific adjustments */
+@media screen and (min-width: 768px) and (max-width: 1024px) {
+  .grid.md\:grid-cols-2 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  
+  .grid.md\:grid-cols-3 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* Large tablet adjustments */
+@media screen and (min-width: 1024px) and (max-width: 1280px) {
+  .grid.md\:grid-cols-3 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* Landscape orientation */
+@media screen and (max-width: 768px) and (orientation: landscape) {
+  .py-8 {
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+  }
+  
+  .text-6xl {
+    font-size: 2rem;
+  }
+}
+
+/* Portrait orientation */
+@media screen and (max-width: 768px) and (orientation: portrait) {
+  .text-6xl {
+    font-size: 2.25rem;
+  }
+}
+
+/* High DPI displays */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+  .backdrop-blur-md {
+    backdrop-filter: blur(20px);
+  }
+}
+
+/* Print styles */
+@media print {
+  .fixed {
+    display: none;
+  }
+  
+  .animate-blob {
+    animation: none;
+  }
+  
+  .bg-gradient-to-br {
+    background: white;
+  }
+}
+
+/* Reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .animate-blob {
+    animation: none;
+  }
+  
+  .transition-all {
+    transition: none;
+  }
+}
+
+/* Dark mode specific responsive */
+@media screen and (max-width: 768px) and (prefers-color-scheme: dark) {
+  .bg-white\/10 {
+    background: rgba(0, 0, 0, 0.2);
+  }
+}
+
+/* Touch device optimizations */
+@media (hover: none) and (pointer: coarse) {
+  .hover\:scale-105:hover {
+    transform: none;
+  }
+  
+  .hover\:shadow-xl:hover {
+    box-shadow: none;
+  }
+}
+
+/* Ultra-wide screens */
+@media screen and (min-width: 1920px) {
+  .max-w-7xl {
+    max-width: 1536px;
+  }
+  
+  .text-6xl {
+    font-size: 4.5rem;
+  }
+}
+
+/* Foldable devices */
+@media screen and (max-width: 280px) {
+  .text-6xl {
+    font-size: 1.5rem;
+  }
+  
+  .text-3xl {
+    font-size: 1.125rem;
+  }
+  
+  .p-8 {
+    padding: 0.5rem;
+  }
+}
+
+/* Smartwatch screens */
+@media screen and (max-width: 200px) {
+  .text-6xl {
+    font-size: 1.25rem;
+  }
+  
+  .text-3xl {
+    font-size: 1rem;
+  }
+}
