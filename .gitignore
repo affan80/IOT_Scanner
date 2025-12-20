@@ -20,7 +20,7 @@ wheels/
 .installed.cfg
 *.egg
 MANIFEST
-.env
+
 .venv
 env/
 venv/
@@ -76,7 +76,7 @@ ehthumbs.db
 Thumbs.db
 
 # Logs
-logs
+
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -112,7 +112,7 @@ jspm_packages/
 .yarn-integrity
 
 # dotenv environment variables file
-.env
+
 .env.test
 .env.local
 .env.development.local
