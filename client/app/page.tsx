@@ -7,7 +7,7 @@ import DeviceTable from '@/components/DeviceTable';
 import DeviceModal from '@/components/DeviceModal';
 import { cn } from '@/utils';
 
-const API_BASE = 'http://localhost:5000/api';
+const API_BASE = 'http://127.0.0.1:5000/api';
 
 export default function Home() {
   const [devices, setDevices] = useState([]);
@@ -106,13 +106,16 @@ export default function Home() {
           />
         </div>
 
-        {/* Main Table */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-200">Discovered Signals</h2>
+
+        {/* Main Sections */}
+        <div className="grid grid-cols-1 gap-8">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-gray-200">Discovered Signals</h2>
+            </div>
+            <DeviceTable devices={devices} onSelectDevice={setSelectedDevice} />
           </div>
-          <DeviceTable devices={devices} onSelectDevice={setSelectedDevice} />
-        </section>
+        </div>
       </main>
 
       <div className="fixed bottom-0 right-0 p-4 pointer-events-none">
