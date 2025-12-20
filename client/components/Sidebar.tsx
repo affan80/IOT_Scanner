@@ -7,7 +7,6 @@ import { usePathname } from 'next/navigation';
 
 const navItems = [
     { icon: LayoutDashboard, label: 'Dashboard', path: '/' },
-    { icon: Shield, label: 'Security', path: '/security' },
     { icon: Radio, label: 'Firewall', path: '/firewall' },
     { icon: Terminal, label: 'Logs', path: '/logs' },
 ];
