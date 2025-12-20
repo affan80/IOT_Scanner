@@ -14,41 +14,15 @@ interface FirewallRule {
     name: string;
 }
 
-const initialRules: FirewallRule[] = [
-    { id: '1', type: 'INBOUND', protocol: 'TCP', port: '80', action: 'ALLOW', status: 'ACTIVE', name: 'HTTP Traffic' },
-    { id: '2', type: 'INBOUND', protocol: 'TCP', port: '443', action: 'ALLOW', status: 'ACTIVE', name: 'HTTPS Traffic' },
-    { id: '3', type: 'INBOUND', protocol: 'TCP', port: '22', action: 'BLOCK', status: 'ACTIVE', name: 'SSH Access' },
-    { id: '4', type: 'OUTBOUND', protocol: 'UDP', port: '53', action: 'ALLOW', status: 'ACTIVE', name: 'DNS Queries' },
-    { id: '5', type: 'INBOUND', protocol: 'ICMP', port: 'ALL', action: 'BLOCK', status: 'ACTIVE', name: 'Ping Requests' },
-];
+const API_BASE = 'http://localhost:5001';
 
 export default function FirewallPage() {
     const [rules, setRules] = useState<FirewallRule[]>([]);
     const [activeConnections, setActiveConnections] = useState(0);
     const [bytesBlocked, setBytesBlocked] = useState(0);
-
-    // Hydration Safe Init
-    useEffect(() => {
-        setRules(initialRules);
-        setActiveConnections(142);
-    }, []);
-
-    // Simulating Live Stats
-    useEffect(() => {
-        const interval = setInterval(() => {
-            setActiveConnections(prev => prev + Math.floor(Math.random() * 5) - 2);
-            setBytesBlocked(prev => prev + Math.floor(Math.random() * 1024));
-        }, 2000);
-        return () => clearInterval(interval);
-    }, []);
-
-    const toggleRuleStatus = (id: string) => {
-        setRules(rules.map(rule =>
-            rule.id === id ? { ...rule, status: rule.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' } : rule
-        ));
-    };
-
+    const [isServerDown, setIsServerDown] = useState(false);
     const [showModal, setShowModal] = useState(false);
+    const [editingId, setEditingId] = useState<string | null>(null);
     const [newRule, setNewRule] = useState<Partial<FirewallRule>>({
         type: 'INBOUND',
         protocol: 'TCP',
@@ -58,29 +32,64 @@ export default function FirewallPage() {
         name: ''
     });
 
-    const [editingId, setEditingId] = useState<string | null>(null);
-
-    const handleSaveRule = () => {
-        if (!newRule.name || !newRule.port) return;
-
-        if (editingId) {
-            setRules(rules.map(r => r.id === editingId ? { ...r, ...newRule } as FirewallRule : r));
-        } else {
-            const rule: FirewallRule = {
-                id: Math.random().toString(),
-                type: newRule.type as any,
-                protocol: newRule.protocol as any,
-                port: newRule.port,
-                action: newRule.action as any,
-                status: 'ACTIVE',
-                name: newRule.name
-            };
-            setRules([...rules, rule]);
+    const fetchRules = async () => {
+        try {
+            const res = await fetch(`${API_BASE}/api/firewall`).catch(() => null);
+            if (res && res.ok) {
+                const data = await res.json();
+                setRules(data);
+                setIsServerDown(false);
+            } else {
+                setIsServerDown(true);
+            }
+        } catch (e) {
+            console.error("Failed to fetch firewall rules:", e);
+            setIsServerDown(true);
         }
+    };
 
-        setShowModal(false);
-        setEditingId(null);
-        setNewRule({ type: 'INBOUND', protocol: 'TCP', port: '', action: 'BLOCK', status: 'ACTIVE', name: '' });
+    useEffect(() => {
+        fetchRules();
+    }, []);
+
+    const handleSaveRule = async () => {
+        if (!newRule.name || !newRule.port) return;
+        try {
+            await fetch(`${API_BASE}/api/firewall`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(newRule)
+            });
+            fetchRules();
+            setShowModal(false);
+            setEditingId(null);
+            setNewRule({ type: 'INBOUND', protocol: 'TCP', port: '', action: 'BLOCK', status: 'ACTIVE', name: '' });
+        } catch (e) {
+            console.error(e);
+        }
+    };
+
+    const handleDeleteRule = async (id: string) => {
+        try {
+            await fetch(`${API_BASE}/api/firewall/${id}`, { method: 'DELETE' });
+            fetchRules();
+        } catch (e) {
+            console.error(e);
+        }
+    };
+
+    const toggleRuleStatus = async (rule: FirewallRule) => {
+        const updated = { ...rule, status: rule.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' };
+        try {
+            await fetch(`${API_BASE}/api/firewall`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(updated)
+            });
+            fetchRules();
+        } catch (e) {
+            console.error(e);
+        }
     };
 
     const openEditModal = (rule: FirewallRule) => {
@@ -196,6 +205,11 @@ export default function FirewallPage() {
                         <h1 className="text-4xl font-bold font-orbitron tracking-wide mb-2 flex items-center gap-3">
                             <Shield className="w-10 h-10 text-orange-500" />
                             Firewall Consoles
+                            {isServerDown && (
+                                <span className="ml-4 px-3 py-1 bg-red-500/20 border border-red-500/50 rounded text-red-500 text-[10px] uppercase tracking-[0.2em] font-bold animate-pulse">
+                                    BACKEND OFFLINE
+                                </span>
+                            )}
                         </h1>
                         <p className="text-gray-400">Manage packet filtering rules and traffic control.</p>
                     </div>
@@ -307,13 +321,13 @@ export default function FirewallPage() {
                                                         Edit
                                                     </button>
                                                     <button
-                                                        onClick={() => toggleRuleStatus(rule.id)}
+                                                        onClick={() => toggleRuleStatus(rule)}
                                                         className="text-gray-500 hover:text-white transition-colors"
                                                     >
                                                         {rule.status === 'ACTIVE' ? 'Disable' : 'Enable'}
                                                     </button>
                                                     <button
-                                                        onClick={() => setRules(rules.filter(r => r.id !== rule.id))}
+                                                        onClick={() => handleDeleteRule(rule.id)}
                                                         className="text-red-500/50 hover:text-red-500 transition-colors"
                                                     >
                                                         Delete

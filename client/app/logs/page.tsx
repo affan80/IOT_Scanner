@@ -11,35 +11,10 @@ interface LogEntry {
     message: string;
 }
 
-// Mock Data Generation
-const generateLogs = (): LogEntry[] => {
-    const logs: LogEntry[] = [];
-    const levels = ['INFO', 'WARN', 'ERROR', 'SUCCESS'];
-    const sources = ['NetworkScanner', 'AuthModule', 'Firewall', 'SystemKernel', 'Database'];
-    const messages = [
-        'Connection attempt from 192.168.1.105 blocked.',
-        'Database backup completed successfully.',
-        'Latency spike detected on interface eth0.',
-        'User admin logged in from localhost.',
-        'Failed to resolve DNS entry for update server.',
-        'Packet inspection complete. 0 threats found.',
-        'New device discovered: ESP_32_DEVICE (MAC: AA:BB:CC)',
-        'Encryption keys rotated.',
-        'API rate limit warning (80% capacity).'
-    ];
+import { io } from 'socket.io-client';
 
-    for (let i = 0; i < 50; i++) {
-        const level = levels[Math.floor(Math.random() * levels.length)] as any;
-        logs.push({
-            id: `LOG-${1000 + i}`,
-            timestamp: new Date(Date.now() - i * 60000 * Math.random() * 10).toISOString(),
-            level: level,
-            source: sources[Math.floor(Math.random() * sources.length)],
-            message: messages[Math.floor(Math.random() * messages.length)]
-        });
-    }
-    return logs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-};
+const API_BASE = 'http://localhost:5001';
+const socket = io(API_BASE);
 
 export default function LogsPage() {
     const [searchTerm, setSearchTerm] = useState('');
@@ -49,9 +24,44 @@ export default function LogsPage() {
     const [showFilter, setShowFilter] = useState(false);
 
     useEffect(() => {
-        setLogs(generateLogs());
         setIsClient(true);
+
+        const loadLogs = async () => {
+            try {
+                const res = await fetch(`${API_BASE}/api/logs`).catch(() => null);
+                if (res && res.ok) {
+                    const data = await res.json();
+                    setLogs(data);
+                }
+            } catch (err) {
+                console.error("Error fetching logs:", err);
+            }
+        };
+
+        loadLogs();
+
+        // Listen for real-time logs
+        socket.on('new_log', (log: LogEntry) => {
+            setLogs(prev => {
+                // Prevent duplicates
+                if (prev.some(l => l.id === log.id)) return prev;
+                return [log, ...prev].slice(0, 500);
+            });
+        });
+
+        return () => {
+            socket.off('new_log');
+        };
     }, []);
+
+    const handleClearLogs = async () => {
+        try {
+            await fetch(`${API_BASE}/api/logs/clear`, { method: 'POST' });
+            setLogs([]);
+        } catch (e) {
+            console.error(e);
+        }
+    };
 
     const filteredLogs = logs.filter(log => {
         const matchesSearch = log.message.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -107,7 +117,7 @@ export default function LogsPage() {
                             <Download className="w-4 h-4" /> Export CSV
                         </button>
                         <button
-                            onClick={() => setLogs([])}
+                            onClick={handleClearLogs}
                             className="flex items-center gap-2 px-4 py-2 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-500 rounded-lg text-sm transition-colors"
                         >
                             <Trash2 className="w-4 h-4" /> Clear Logs
@@ -169,8 +179,8 @@ export default function LogsPage() {
                     </div>
 
                     <div className="flex-1 overflow-auto p-4 font-mono text-xs space-y-0.5 custom-scrollbar">
-                        {filteredLogs.map((log) => (
-                            <div key={log.id} className="group hover:bg-white/5 px-2 py-1.5 rounded flex gap-4 transition-colors">
+                        {filteredLogs.map((log, index) => (
+                            <div key={log.id || `log-${index}-${log.timestamp}`} className="group hover:bg-white/5 px-2 py-1.5 rounded flex gap-4 transition-colors">
                                 <span className="text-gray-600 w-36 shrink-0 select-none">{log.timestamp.replace('T', ' ').split('.')[0]}</span>
                                 <span className={`w-16 shrink-0 font-bold ${log.level === 'ERROR' ? 'text-red-500' :
                                     log.level === 'WARN' ? 'text-yellow-500' :

@@ -85,7 +85,14 @@ export default function DeviceTable({ devices, onSelectDevice }: DeviceTableProp
                                 <td className="px-6 py-4">
                                     <div className="flex flex-col gap-1">
                                         <span className="text-[#00f0ff]">{device.ip}</span>
-                                        <span className="text-gray-500 text-[10px]">{device.mac}</span>
+                                        <div className="flex items-center gap-3">
+                                            <span className="text-gray-500 text-[10px]">{device.mac}</span>
+                                            {(device as any).rssi && (
+                                                <span className="text-emerald-500/70 text-[9px] font-bold">
+                                                    RSSI: {(device as any).rssi} | CH: {(device as any).channel}
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                 </td>
                                 <td className="px-6 py-4 text-right">
