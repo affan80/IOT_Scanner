@@ -7,6 +7,7 @@ import sys
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from url_scanner import URLScanner
+from database import get_database
 
 # Configure logging
 logging.basicConfig(level=logging.DEBUG)
@@ -14,6 +15,13 @@ logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 CORS(app)
+
+# Initialize database
+try:
+    db = get_database()
+except Exception as e:
+    logger.error(f"Failed to initialize database: {e}")
+    db = None
 
 def check_nmap_installation():
     """Check if nmap is properly installed"""
@@ -165,6 +173,21 @@ def scan():
             ]
         }), 500
 
+@app.route("/data/recent-scans", methods=["GET"])
+def get_recent_scans():
+    """Get recent scan results from database"""
+    if not db:
+        return jsonify({"error": "Database not available"}), 500
+    
+    try:
+        scans = db.get_recent_scans(20)
+        return jsonify({
+            "scans": scans,
+            "count": len(scans)
+        }), 200
+    except Exception as e:
+        return jsonify({"error": f"Failed to retrieve scans: {str(e)}"}), 500
+
 @app.route("/scan/network", methods=["POST", "OPTIONS"])
 def scan_network():
     if request.method == "OPTIONS":
@@ -193,6 +216,13 @@ def scan_network():
                 "vendor": nm[host].get('vendor', {}).get(nm[host].get('addresses', {}).get('mac', ''), 'Unknown')
             }
             devices.append(device)
+            
+            # Save device to database if available
+            if db:
+                try:
+                    db.save_device(device)
+                except Exception as e:
+                    logger.error(f"Failed to save device to database: {e}")
         
         if len(devices) == 0:
             return jsonify({
@@ -202,17 +232,73 @@ def scan_network():
                 "message": "No devices found in the specified network range"
             }), 200
         
-        return jsonify({
+        # Prepare scan result for database storage
+        scan_result = {
             "target": target,
             "devices_found": len(devices),
             "devices": devices,
             "status": "success"
-        }), 200
+        }
+        
+        # Save scan result to database if available
+        if db:
+            try:
+                db.save_scan_result(scan_result)
+            except Exception as e:
+                logger.error(f"Failed to save scan result to database: {e}")
+        
+        return jsonify(scan_result), 200
         
     except nmap.PortScannerError as e:
         return jsonify({"error": f"Network scan failed: {str(e)}"}), 500
     except Exception as e:
         return jsonify({"error": f"Unexpected error: {str(e)}"}), 500
+
+@app.route("/data/recent-scans", methods=["GET"])
+def get_recent_scans():
+    """Get recent scan results from database"""
+    if not db:
+        return jsonify({"error": "Database not available"}), 500
+    
+    try:
+        scans = db.get_recent_scans(20)
+        return jsonify({
+            "scans": scans,
+            "count": len(scans)
+        }), 200
+    except Exception as e:
+        return jsonify({"error": f"Failed to retrieve scans: {str(e)}"}), 500
+
+@app.route("/data/devices", methods=["GET"])
+def get_all_devices():
+    """Get all devices from database"""
+    if not db:
+        return jsonify({"error": "Database not available"}), 500
+    
+    try:
+        # Get all devices
+        devices = list(db.db.devices.find())
+        # Convert ObjectId to string for JSON serialization
+        for device in devices:
+            device['_id'] = str(device['_id'])
+        return jsonify({
+            "devices": devices,
+            "count": len(devices)
+        }), 200
+    except Exception as e:
+        return jsonify({"error": f"Failed to retrieve devices: {str(e)}"}), 500
+
+@app.route("/data/statistics", methods=["GET"])
+def get_statistics():
+    """Get device statistics from database"""
+    if not db:
+        return jsonify({"error": "Database not available"}), 500
+    
+    try:
+        stats = db.get_device_statistics()
+        return jsonify(stats), 200
+    except Exception as e:
+        return jsonify({"error": f"Failed to retrieve statistics: {str(e)}"}), 500
 
 @app.route("/scan/device", methods=["POST", "OPTIONS"])
 def scan_device():
@@ -241,6 +327,13 @@ def scan_device():
             "iot_probability": 95
         }
         
+        # Save device to database if available
+        if db:
+            try:
+                db.save_device(device_info)
+            except Exception as e:
+                logger.error(f"Failed to save device to database: {e}")
+        
         if 'tcp' in nm[target]:
             for port, info in nm[target]['tcp'].items():
                 device_info["open_ports"].append({
@@ -249,10 +342,21 @@ def scan_device():
                     "state": info.get('state', 'unknown')
                 })
         
-        return jsonify({
+        # Prepare scan result for database storage
+        scan_result = {
             "target": target,
-            "device": device_info
-        }), 200
+            "device": device_info,
+            "scan_type": "single_device"
+        }
+        
+        # Save scan result to database if available
+        if db:
+            try:
+                db.save_scan_result(scan_result)
+            except Exception as e:
+                logger.error(f"Failed to save scan result to database: {e}")
+        
+        return jsonify(scan_result), 200
         
     except Exception as e:
         return jsonify({"error": str(e)}), 500
