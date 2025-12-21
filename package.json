@@ -4,14 +4,14 @@
   "description": "IoT Scanner Application",
   "main": "index.js",
   "scripts": {
-    "start": "cd client && npm start",
-    "dev": "cd client && npm run dev",
-    "build": "cd client && npm run build",
+    "start": "cd client && npx next start",
+    "dev": "cd client && npx next dev",
+    "build": "cd client && npx next build",
     "server:start": "cd server && npm start",
     "server:dev": "cd server && npm run dev",
     "backend:start": "cd Flask_server && source venv/bin/activate && python app.py"
   },
   "keywords": ["iot", "scanner", "network", "security"],
-  "author": "IoT Scanner Team",
+  "author": "Defense Grid",
   "license": "MIT"
 }
