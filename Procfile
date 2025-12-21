@@ -7,4 +7,4 @@
 # worker: ./run_server.sh
 
 # For simplicity, we'll start with the client frontend:
-web: cd client && npm start
+web: cd client && npx next start -p $PORT
