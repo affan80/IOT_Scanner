@@ -7,4 +7,4 @@
 # worker: ./run_server.sh
 
 # For simplicity, we'll start with the client frontend:
-web: cd client && npx next start -p $PORT
+web: cd client && NEXT_TELEMETRY_DISABLED=1 PORT=$PORT npx next start
