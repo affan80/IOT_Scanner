@@ -8,13 +8,13 @@ This guide explains how to deploy the IoT Scanner application using Railpack.
 ### 1. Build Process
 Railpack will automatically run:
 ```bash
-cd client && npx next build
+cd client && NEXT_TELEMETRY_DISABLED=1 npx next build
 ```
 
 ### 2. Deployment Process
 Railpack will automatically run:
 ```bash
-cd client && npx next start -p $PORT
+cd client && NEXT_TELEMETRY_DISABLED=1 PORT=$PORT npx next start
 ```
 
 ## Troubleshooting
