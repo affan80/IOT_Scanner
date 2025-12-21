@@ -7,6 +7,7 @@ import nmap
 import time
 import threading
 from scapy.all import *
+from database import run_async
 
 class ContinuousScanner:
     """Runs network scans automatically at regular intervals"""
@@ -58,13 +59,25 @@ class ContinuousScanner:
                 devices = self.scanner.scan_subnet()
                 
                 # Store in database
-                if self.db:
+                if self.db and self.db.is_connected():
                     for device in devices:
-                        self.db.devices.update_one(
-                            {"mac": device["mac"]},
-                            {"$set": {**device, "last_seen": time.time()}},
-                            upsert=True
-                        )
+                        device_data = {
+                            "name": device["name"],
+                            "type": device["type"],
+                            "status": device["status"],
+                            "ip": device["ip"],
+                            "mac": device["mac"],
+                            "vendor": device["vendor"],
+                            "last_seen": time.strftime("%Y-%m-%d %H:%M:%S"),
+                            "risk_score": int(device["risk_score"]),
+                        }
+                        run_async(self.db.device.upsert(
+                            where={"mac": device["mac"]},
+                            data={
+                                "create": {**device_data, "id": device["id"]},
+                                "update": device_data
+                            }
+                        ))
                 
                 # Emit results to all connected clients
                 self.socketio.emit('auto_scan_complete', {
@@ -150,8 +163,14 @@ class ThreatDetector:
             }
             
             # Store in database
-            if self.db:
-                self.db.threats.insert_one(alert_data.copy())
+            if self.db and self.db.is_connected():
+                run_async(self.db.threat.create(data={
+                    "device_ip": alert_data["device_ip"],
+                    "device_mac": alert_data["device_mac"],
+                    "device_hostname": alert_data["device_hostname"],
+                    "threats": alert_data["threats"],
+                    "risk_score": int(alert_data["risk_score"])
+                }))
             
             # Emit real-time alert
             self.socketio.emit('threat_detected', alert_data)

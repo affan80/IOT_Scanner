@@ -1,8 +1,10 @@
 flask
 flask-cors
-pymongo
 python-dotenv
 python-nmap
 scapy
 flask-socketio
 eventlet
+prisma
+asgiref
+mysql-connector-python

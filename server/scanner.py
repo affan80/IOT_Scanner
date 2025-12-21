@@ -1,7 +1,7 @@
 import nmap
 import socket
 import threading
-from scapy.all import sniff, IP, TCP, UDP
+from scapy.all import sniff, IP, TCP, UDP, wrpcap
 import time
 import json
 
@@ -85,11 +85,244 @@ class NetworkScanner:
             print(f"Nmap error: {e}")
             return []
 
+    def scan_specific_ip(self, ip_address, mac_address=None):
+        """
+        Perform detailed Nmap scan with intelligent risk assessment
+        Returns device info dict or None
+        """
+        print(f"Running targeted Nmap scan on {ip_address}...")
+        try:
+            # Detailed scan: OS detection, service version detection
+            self.nm.scan(hosts=ip_address, arguments='-sV -O -T4 --max-retries 2')
+            
+            if ip_address not in self.nm.all_hosts():
+                print(f"Host {ip_address} not responsive to Nmap")
+                return None
+            
+            host_data = self.nm[ip_address]
+            addresses = host_data.get('addresses', {})
+            detected_mac = addresses.get('mac', mac_address or f"UNKNOWN-{ip_address}")
+            
+            # Multi-source vendor detection
+            vendor = self.nm[ip_address].get('vendor', {}).get(detected_mac, None)
+            
+            # If vendor not found via MAC, try OS detection
+            if not vendor or vendor == "":
+                os_matches = host_data.get('osmatch', [])
+                if os_matches and len(os_matches) > 0:
+                    best_match = os_matches[0]
+                    os_name = best_match.get('name', '')
+                    
+                    # Extract vendor from OS name
+                    if 'Apple' in os_name or 'iOS' in os_name or 'macOS' in os_name or 'Mac OS' in os_name:
+                        vendor = "Apple Inc."
+                    elif 'Windows' in os_name or 'Microsoft' in os_name:
+                        vendor = "Microsoft Corporation"
+                    elif 'Linux' in os_name:
+                        if 'Debian' in os_name:
+                            vendor = "Debian Linux"
+                        elif 'Ubuntu' in os_name:
+                            vendor = "Ubuntu Linux"
+                        elif 'CentOS' in os_name or 'Red Hat' in os_name:
+                            vendor = "Red Hat Linux"
+                        else:
+                            vendor = "Linux System"
+                    elif 'Android' in os_name:
+                        vendor = "Android Device"
+                    elif 'Cisco' in os_name:
+                        vendor = "Cisco Systems"
+                    elif 'HP' in os_name or 'Hewlett' in os_name:
+                        vendor = "HP Inc."
+                    else:
+                        vendor = os_name.split()[0] if os_name else None
+            
+            hostname = host_data.hostname() or ip_address
+            h_lower = hostname.lower()
+            
+            # If still no vendor, infer from hostname patterns
+            if not vendor or vendor == "":
+                if 'apple' in h_lower or 'iphone' in h_lower or 'ipad' in h_lower or 'macbook' in h_lower:
+                    vendor = "Apple Inc."
+                elif 'android' in h_lower or 'samsung' in h_lower:
+                    vendor = "Samsung Electronics"
+                elif 'xiaomi' in h_lower or 'redmi' in h_lower:
+                    vendor = "Xiaomi Corporation"
+                elif 'huawei' in h_lower:
+                    vendor = "Huawei Technologies"
+                elif 'tp-link' in h_lower or 'tplink' in h_lower:
+                    vendor = "TP-Link Technologies"
+                elif 'netgear' in h_lower:
+                    vendor = "NETGEAR Inc."
+                elif 'asus' in h_lower:
+                    vendor = "ASUSTek Computer"
+                elif 'cisco' in h_lower:
+                    vendor = "Cisco Systems"
+                elif 'raspberry' in h_lower or 'raspberrypi' in h_lower:
+                    vendor = "Raspberry Pi Foundation"
+                elif 'arduino' in h_lower:
+                    vendor = "Arduino"
+                elif 'esp' in h_lower or 'esp8266' in h_lower or 'esp32' in h_lower:
+                    vendor = "Espressif Systems"
+                elif 'camera' in h_lower or 'ipcam' in h_lower:
+                    vendor = "Security Camera"
+                elif 'printer' in h_lower or 'print' in h_lower:
+                    vendor = "Printer Device"
+                elif 'linux' in h_lower:
+                    vendor = "Linux System"
+                elif 'windows' in h_lower or 'win' in h_lower:
+                    vendor = "Microsoft Windows"
+                else:
+                    # Last resort: Generic based on IP pattern or just "Network Device"
+                    vendor = f"Device-{ip_address.split('.')[-1]}"
+            
+            v_lower = vendor.lower()
+            
+            # Enhanced device type classification
+            dev_type = "Generic Device"
+            
+            if any(x in h_lower or x in v_lower for x in ['apple', 'iphone', 'ipad', 'android', 'samsung', 'mobile', 'phone', 'xiaomi', 'huawei']):
+                dev_type = "Mobile Device"
+            elif any(x in h_lower or x in v_lower for x in ['camera', 'ipcam', 'dahua', 'hikvision', 'webcam', 'security']):
+                dev_type = "IP Camera"
+            elif any(x in h_lower or x in v_lower for x in ['router', 'gateway', 'tp-link', 'asus', 'netgear', 'cisco', 'modem', 'access point', 'ap']):
+                dev_type = "Network Infrastructure"
+            elif any(x in h_lower or x in v_lower for x in ['workstation', 'pc', 'laptop', 'desktop', 'macbook', 'windows', 'linux', 'ubuntu', 'debian']):
+                dev_type = "Workstation"
+            elif any(x in h_lower or x in v_lower for x in ['esp', 'arduino', 'raspberry', 'iot', 'smart', 'sensor']):
+                dev_type = "IoT Device"
+            elif any(x in h_lower or x in v_lower for x in ['printer', 'print', 'canon', 'epson', 'hp laserjet']):
+                dev_type = "Printer"
+            elif any(x in h_lower or x in v_lower for x in ['nas', 'storage', 'synology', 'qnap']):
+                dev_type = "Network Storage"
+            elif any(x in h_lower or x in v_lower for x in ['tv', 'smart tv', 'roku', 'chromecast', 'firestick']):
+                dev_type = "Smart TV / Streaming Device"
+
+            status = host_data['status']['state']
+            
+            # === INTELLIGENT RISK ASSESSMENT ===
+            risk_score = 0
+            vulnerabilities = []
+            
+            # High-risk ports and services
+            CRITICAL_PORTS = {
+                21: ("FTP - Unencrypted file transfer", 3),
+                23: ("Telnet - Unencrypted remote access", 4),
+                445: ("SMB - WannaCry/EternalBlue vector", 3),
+                3389: ("RDP - Remote Desktop exposed", 3),
+                5900: ("VNC - Remote control exposed", 3),
+                27017: ("MongoDB - Database publicly accessible", 4),
+                3306: ("MySQL - Database publicly accessible", 3),
+                5432: ("PostgreSQL - Database publicly accessible", 3),
+                6379: ("Redis - Cache server exposed", 3),
+                9200: ("Elasticsearch - Search engine exposed", 3),
+            }
+            
+            MODERATE_PORTS = {
+                22: ("SSH - Secure but brute-force target", 1),
+                80: ("HTTP - Unencrypted web traffic", 2),
+                8080: ("HTTP Alt - Unencrypted web", 2),
+                135: ("MS-RPC - Windows RPC", 2),
+                139: ("NetBIOS - Legacy Windows sharing", 2),
+                1433: ("MS SQL Server - Database", 2),
+                8000: ("HTTP Alt - Dev server?", 1),
+                8888: ("HTTP Alt - Control panel?", 1),
+            }
+            
+            # Analyze open ports
+            if 'tcp' in host_data:
+                for port, port_data in host_data['tcp'].items():
+                    port_state = port_data.get('state', '')
+                    service = port_data.get('name', 'unknown')
+                    product = port_data.get('product', '')
+                    version = port_data.get('version', '')
+                    
+                    if port_state == 'open':
+                        # Check critical ports
+                        if port in CRITICAL_PORTS:
+                            desc, score = CRITICAL_PORTS[port]
+                            risk_score += score
+                            vulnerabilities.append(f"Port {port} ({service}): {desc}")
+                        
+                        # Check moderate risk ports
+                        elif port in MODERATE_PORTS:
+                            desc, score = MODERATE_PORTS[port]
+                            risk_score += score
+                            vulnerabilities.append(f"Port {port} ({service}): {desc}")
+                        
+                        # Check for outdated/vulnerable services
+                        service_full = f"{product} {version}".strip().lower()
+                        
+                        # Detect old SSL/TLS
+                        if 'ssl' in service_full or 'tls' in service_full:
+                            if any(old in service_full for old in ['sslv2', 'sslv3', 'tls1.0', 'tls1.1']):
+                                risk_score += 2
+                                vulnerabilities.append(f"Port {port}: Outdated SSL/TLS version detected")
+                        
+                        # Detect known vulnerable services
+                        if 'apache' in service_full and any(v in version for v in ['2.2', '2.0', '1.']):
+                            risk_score += 2
+                            vulnerabilities.append(f"Port {port}: Outdated Apache version ({version})")
+                        
+                        if 'openssh' in service_full:
+                            try:
+                                major = int(version.split('.')[0]) if version else 0
+                                if major < 7:
+                                    risk_score += 2
+                                    vulnerabilities.append(f"Port {port}: Outdated OpenSSH ({version})")
+                            except:
+                                pass
+            
+            # Device type risk multipliers
+            if dev_type == "IoT Device":
+                risk_score += 2
+                vulnerabilities.append("IoT Device - Typically has weak default security")
+            elif dev_type == "IP Camera":
+                risk_score += 3
+                vulnerabilities.append("IP Camera - High risk: often has default credentials")
+            elif dev_type == "Network Infrastructure":
+                if risk_score > 0:
+                    risk_score += 1
+                    vulnerabilities.append("Network Infrastructure - Critical asset exposure")
+            
+            # Unknown vendor = suspicious
+            if vendor == "Unknown Vendor" or "unknown" in vendor.lower():
+                risk_score += 1
+                vulnerabilities.append("Unknown vendor - Unable to verify manufacturer")
+            
+            # Cap risk score at 10
+            risk_score = min(risk_score, 10)
+            
+            device_info = {
+                "id": ip_address.replace('.', ''),
+                "name": hostname,
+                "type": dev_type,
+                "status": "Online" if status == 'up' else "Offline",
+                "ip": ip_address,
+                "mac": detected_mac,
+                "vendor": vendor,
+                "last_seen": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "risk_score": risk_score,
+                "vulnerabilities": vulnerabilities
+            }
+            
+            risk_level = "LOW" if risk_score < 4 else "MODERATE" if risk_score < 7 else "HIGH"
+            print(f"✓ Nmap scan complete for {ip_address}: {hostname} ({vendor}) - Risk: {risk_level} ({risk_score}/10)")
+            if vulnerabilities:
+                print(f"  └─ Identified {len(vulnerabilities)} security concern(s)")
+            
+            return device_info
+            
+        except Exception as e:
+            print(f"Nmap scan error for {ip_address}: {e}")
+            return None
 class TrafficSniffer:
     def __init__(self, callback):
         self.callback = callback
         self.running = False
         self.thread = None
+        self.packet_buffer = []  # Stores raw scapy packets
+        self.buffer_lock = threading.Lock()
+        self.max_buffer = 1000  # Keep last 1000 packets for export
 
     def packet_handler(self, packet):
         if IP in packet:
@@ -106,6 +339,12 @@ class TrafficSniffer:
                 'len': length,
                 'timestamp': time.time()
             })
+
+            # Store for PCAP export
+            with self.buffer_lock:
+                self.packet_buffer.append(packet)
+                if len(self.packet_buffer) > self.max_buffer:
+                    self.packet_buffer.pop(0)
 
     def start(self):
         if self.running: return
@@ -136,6 +375,24 @@ class TrafficSniffer:
         self.running = False
         if self.thread:
             self.thread.join()
+
+    def get_pcap_data(self):
+        """
+        Generates PCAP data from the current buffer
+        """
+        import io
+        try:
+            with self.buffer_lock:
+                if not self.packet_buffer:
+                    return None
+                temp_path = "/tmp/export.pcap"
+                wrpcap(temp_path, self.packet_buffer)
+                with open(temp_path, 'rb') as f:
+                    data = f.read()
+                return data
+        except Exception as e:
+            print(f"PCAP Export Error: {e}")
+            return None
 
 class WirelessScanner:
     def __init__(self):

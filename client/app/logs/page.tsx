@@ -92,6 +92,10 @@ export default function LogsPage() {
         }
     };
 
+    const handleExportPCAP = () => {
+        window.location.href = `${API_BASE}/api/logs/export-pcap`;
+    };
+
     if (!isClient) return null;
 
     return (
@@ -110,6 +114,12 @@ export default function LogsPage() {
                     </div>
 
                     <div className="flex gap-2">
+                        <button
+                            onClick={handleExportPCAP}
+                            className="flex items-center gap-2 px-4 py-2 bg-[#00f0ff]/10 hover:bg-[#00f0ff]/20 border border-[#00f0ff]/30 text-[#00f0ff] rounded-lg text-sm transition-colors shadow-[0_0_15px_rgba(0,240,255,0.1)]"
+                        >
+                            <FileText className="w-4 h-4" /> Export PCAP
+                        </button>
                         <button
                             onClick={handleExportCSV}
                             className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-sm transition-colors"
