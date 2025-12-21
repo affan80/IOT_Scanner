@@ -1,0 +1,7 @@
+# Railpack configuration file
+
+[build]
+command = cd client && npx next build
+
+[deploy]
+command = cd client && npx next start -p $PORT
