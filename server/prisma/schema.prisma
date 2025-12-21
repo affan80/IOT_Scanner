@@ -1,0 +1,50 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider             = "prisma-client-py"
+  recursive_type_depth = 5
+}
+
+model Log {
+  id        String   @id @default(uuid())
+  timestamp DateTime @default(now())
+  level     String
+  source    String
+  message   String
+}
+
+model Device {
+  id              String   @id
+  name            String
+  type            String
+  status          String
+  ip              String
+  mac             String   @unique
+  vendor          String
+  last_seen       String
+  risk_score      Int
+  vulnerabilities Json?
+}
+
+model FirewallRule {
+  id       String @id
+  name     String
+  action   String
+  type     String
+  protocol String
+  port     String
+  status   String
+}
+
+model Threat {
+  id              String   @id @default(uuid())
+  device_ip       String
+  device_mac      String
+  device_hostname String
+  threats         Json
+  risk_score      Int
+  timestamp       DateTime @default(now())
+}

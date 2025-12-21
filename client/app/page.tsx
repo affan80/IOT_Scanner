@@ -69,18 +69,43 @@ export default function Home() {
       setScanStatus(data.message);
     });
 
-    socket.on('scan_complete', (data) => {
+    socket.on('scan_complete', async (data) => {
       setDevices(data.devices);
       setLoading(false);
       setScanStatus('');
-      fetch(`${API_BASE}/api/stats`)
-        .then(res => res.json())
-        .then(setStats)
-        .catch(err => console.error("Error updating stats:", err));
+
+      if (isServerDown) return;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/stats`);
+        if (res && res.ok) {
+          const statsData = await res.json();
+          setStats(statsData);
+        }
+      } catch (err) {
+        console.error("Error updating stats:", err);
+      }
     });
 
     socket.on('traffic_data', (packet) => {
       setTrafficRate(prev => prev + 1);
+    });
+
+    socket.on('new_device_discovered', (device) => {
+      // Add newly discovered device to the list
+      setDevices((prevDevices) => {
+        const exists = prevDevices.some((d) => d.mac === device.mac);
+        if (!exists) {
+          return [...prevDevices, device];
+        }
+        return prevDevices;
+      });
+
+      // Refresh stats
+      fetch(`${API_BASE}/api/stats`)
+        .then(res => res.ok ? res.json() : null)
+        .then(data => data && setStats(data))
+        .catch(() => { });
     });
 
     socket.on('tools_update', (updatedTools) => {
@@ -114,6 +139,7 @@ export default function Home() {
       socket.off('scan_status');
       socket.off('scan_complete');
       socket.off('traffic_data');
+      socket.off('new_device_discovered');
       socket.off('tools_update');
     };
   }, []);
@@ -283,14 +309,6 @@ export default function Home() {
         </div>
       </main>
 
-      <div className="fixed bottom-0 right-0 p-4 pointer-events-none">
-        {/* Decorative HUD element */}
-        <div className="flex items-end gap-1">
-          <div className="w-1 h-4 bg-[#00f0ff]/50"></div>
-          <div className="w-1 h-8 bg-[#00f0ff]/50"></div>
-          <div className="w-1 h-6 bg-[#00f0ff]/50"></div>
-        </div>
-      </div>
     </div>
   );
 }

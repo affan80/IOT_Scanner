@@ -1,8 +1,9 @@
 "use client";
 import React, { useState, useEffect } from 'react';
 import Sidebar from '@/components/Sidebar';
-import { Shield, Plus, Ban, CheckCircle, Activity, Globe, Lock } from 'lucide-react';
+import { Shield, Plus, Ban, CheckCircle, Activity, Globe, Lock, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { cn } from '@/utils';
 
 interface FirewallRule {
     id: string;
@@ -39,6 +40,7 @@ export default function FirewallPage() {
                 const data = await res.json();
                 setRules(data);
                 setIsServerDown(false);
+                fetchStats(); // Update stats whenever rules change
             } else {
                 setIsServerDown(true);
             }
@@ -48,8 +50,23 @@ export default function FirewallPage() {
         }
     };
 
+    const fetchStats = async () => {
+        try {
+            const res = await fetch(`${API_BASE}/api/firewall/stats`).catch(() => null);
+            if (res && res.ok) {
+                const data = await res.json();
+                setActiveConnections(data.active_connections || 0);
+                setBytesBlocked(data.blocked_count || 0); // Using blocked packet count
+            }
+        } catch (e) {
+            console.error("Failed to fetch firewall stats:", e);
+        }
+    };
+
     useEffect(() => {
         fetchRules();
+        const interval = setInterval(fetchStats, 5000); // Polling for live stats
+        return () => clearInterval(interval);
     }, []);
 
     const handleSaveRule = async () => {
@@ -233,9 +250,6 @@ export default function FirewallPage() {
                         </div>
                         <p className="text-gray-400 text-xs uppercase tracking-widest font-semibold mb-2">Active Connections</p>
                         <p className="text-4xl font-bold font-mono text-white">{activeConnections}</p>
-                        <div className="w-full h-1 mt-4 bg-white/5 rounded-full overflow-hidden">
-                            <div className="h-full bg-orange-500 w-[70%] animate-pulse"></div>
-                        </div>
                     </div>
 
                     <div className="glass-morphism p-6 rounded-xl border border-white/5 relative overflow-hidden">
@@ -243,21 +257,23 @@ export default function FirewallPage() {
                             <Ban className="w-16 h-16 text-red-500" />
                         </div>
                         <p className="text-gray-400 text-xs uppercase tracking-widest font-semibold mb-2">Threats Blocked</p>
-                        <p className="text-4xl font-bold font-mono text-white">{(bytesBlocked / 1024).toFixed(2)} MB</p>
-                        <div className="w-full h-1 mt-4 bg-white/5 rounded-full overflow-hidden">
-                            <div className="h-full bg-red-500 w-[45%]"></div>
-                        </div>
+                        <p className={cn("text-4xl font-bold font-mono text-white", bytesBlocked > 0 && "text-red-500 text-glow")}>
+                            {bytesBlocked} <span className="text-xs uppercase font-sans opacity-50">Pkts</span>
+                        </p>
                     </div>
 
                     <div className="glass-morphism p-6 rounded-xl border border-white/5 relative overflow-hidden">
                         <div className="absolute top-0 right-0 p-6 opacity-10">
-                            <CheckCircle className="w-16 h-16 text-emerald-500" />
+                            {isServerDown ? (
+                                <AlertTriangle className="w-16 h-16 text-red-500" />
+                            ) : (
+                                <CheckCircle className="w-16 h-16 text-emerald-500" />
+                            )}
                         </div>
                         <p className="text-gray-400 text-xs uppercase tracking-widest font-semibold mb-2">System Status</p>
-                        <p className="text-4xl font-bold font-mono text-emerald-400">OPTIMAL</p>
-                        <div className="w-full h-1 mt-4 bg-white/5 rounded-full overflow-hidden">
-                            <div className="h-full bg-emerald-500 w-[95%]"></div>
-                        </div>
+                        <p className={cn("text-4xl font-bold font-mono", isServerDown ? "text-red-500" : "text-emerald-400")}>
+                            {isServerDown ? "CRITICAL" : "OPTIMAL"}
+                        </p>
                     </div>
                 </div>
 

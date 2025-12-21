@@ -24,9 +24,7 @@ export default function Sidebar() {
                         DEFENSE<span className="text-[#00f0ff]">GRID</span>
                     </span>
                 </Link>
-                <div className="mt-2 text-[10px] ml-4 text-gray-500 font-mono">
-                    V.3.1.0-ALPHA
-                </div>
+                
             </div>
 
             {/* Nav */}
