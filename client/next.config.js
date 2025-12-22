@@ -1,8 +1,6 @@
-const path = require('path');
-
 const nextConfig = {
   turbopack: {
-    root: path.resolve(__dirname, '..'),
+    root: __dirname,
   },
 };
 
