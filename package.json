@@ -4,9 +4,9 @@
   "description": "IoT Scanner Application",
   "main": "index.js",
   "scripts": {
-    "start": "cd client && npm next start",
-    "dev": "cd client && npm next dev",
-    "build": "cd client && npm next build",
+    "start": "cd client && npm run start",
+    "dev": "cd client && npm run dev",
+    "build": "cd client && npm run build",
     "server:start": "cd server && npm start",
     "server:dev": "cd server && npm run dev",
     "backend:start": "cd Flask_server && source venv/bin/activate && python app.py"
