@@ -1,32 +1,33 @@
 {
-  "name": "client",
-  "version": "0.1.0",
-  "private": true,
+  "name": "iot-scanner",
+  "version": "1.0.0",
+  "description": "IoT Scanner Application",
+  "main": "index.js",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+    "start": "cd client && npm run start",
+    "dev": "cd client && npm run dev",
+    "build": "cd client && npm run build",
+    "server:start": "cd server && npm start",
+    "server:dev": "cd server && npm run dev",
+    "backend:start": "cd Flask_server && source venv/bin/activate && python app.py"
   },
+  "keywords": [
+    "iot",
+    "scanner",
+    "network",
+    "security"
+  ],
+  "author": "Defense Grid",
+  "license": "MIT",
   "dependencies": {
-    "@tailwindcss/postcss": "^4",
-    "clsx": "^2.1.1",
-    "framer-motion": "^12.23.26",
-    "lucide-react": "^0.562.0",
-    "next": "16.1.0",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "socket.io-client": "^4.8.1",
-    "tailwind-merge": "^3.4.0",
-    "tailwindcss": "^4"
+    "next": "^14.2.35",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "babel-plugin-react-compiler": "1.0.0",
-    "eslint": "^9",
-    "eslint-config-next": "16.1.0",
-    "typescript": "^5"
+    "@tailwindcss/postcss": "^4.1.18",
+    "autoprefixer": "^10.4.23",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.1.18"
   }
 }
