@@ -4,14 +4,24 @@
   "description": "IoT Scanner Application",
   "main": "index.js",
   "scripts": {
-    "start": "cd client && NEXT_TELEMETRY_DISABLED=1 PORT=${PORT:-3000} npx next start",
+    "start": "cd client && npx next start",
     "dev": "cd client && npx next dev",
-    "build": "cd client && NEXT_TELEMETRY_DISABLED=1 npx next build",
+    "build": "cd client && npx next build",
     "server:start": "cd server && npm start",
     "server:dev": "cd server && npm run dev",
     "backend:start": "cd Flask_server && source venv/bin/activate && python app.py"
   },
-  "keywords": ["iot", "scanner", "network", "security"],
+  "keywords": [
+    "iot",
+    "scanner",
+    "network",
+    "security"
+  ],
   "author": "Defense Grid",
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "next": "^14.2.35",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
 }
