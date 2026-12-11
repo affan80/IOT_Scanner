@@ -42,6 +42,12 @@ socketio = SocketIO(app, cors_allowed_origins=CORS_ORIGINS, async_mode='eventlet
 # Deny-by-default guard: every /api/* path except /api/health and the auth
 # endpoints requires a live session cookie. See docs/RBAC.md.
 from security_api import current_identity, register_security  # noqa: E402
+# --- Job orchestration foundation (Project 3, issue #17) ---
+# Importing job_models registers ScanJob/JobTransition on the shared security
+# Base, so register_security's metadata.create_all below also creates the
+# durable job tables (jobs survive API/worker restarts). The queue/worker
+# (#18) and the REST surface (#20) build on these models.
+import job_models  # noqa: F401,E402
 app.config["SECURITY_CORS_ORIGINS"] = CORS_ORIGINS
 app.config["SECURITY_COOKIE_SECURE"] = FLASK_ENV == "production"
 register_security(app)

@@ -70,6 +70,10 @@ Verified by reading the code paths end-to-end (not just the docs):
 | `tests/test_tools_contract.py`, `tests/test_tools_registry.py`, `tests/test_nmap_adapter.py`, `tests/test_tools_conformance.py` | Adapter-contract, registry, nmap-safety and conformance suites (121 tests; stub binary so nmap is not required) | **Added in Project 2** |
 | `tests/security_testbed.py` | Shared app-building fixture for the security suites | **Added in Project 1** |
 | `tests/tools_stubs.py` | Stub tool binary + canned XML fixtures for adapter tests | **Added in Project 2** |
+| `job_lifecycle.py` | Pure durable-job state machine: state vocabulary, `LEGAL_TRANSITIONS` table, `IllegalTransition`, terminal states, merged failure-code vocabulary | **Added in Project 3 (#17)** — see docs/JOB_LIFECYCLE.md |
+| `job_models.py` | SQLAlchemy 2.0 models `ScanJob` + append-only `JobTransition` on the shared security `Base` (ownership, scope anchor, validated contract, per-state timestamps, evidence refs, #19-ready idempotency/deadline columns) | **Added in Project 3 (#17)** |
+| `job_service.py` | Persistence ops: `create_job` (persist-before-dispatch), `transition_job` (validated + audited in one transaction), org-scoped `get_job`/`job_history`, `attach_evidence`, `validate_job_args` (rejects command/credential payloads) | **Added in Project 3 (#17)** |
+| `tests/test_job_lifecycle.py`, `tests/test_job_models.py` | State-machine unit tests + persistence/audit/org-isolation/restart-survival suites | **Added in Project 3 (#17)** |
 | `start_realtime.sh` | Root-only realtime startup | Active |
 | `EVENT_LOOP_FIX.md`, `RISK_BACKEND_ACTIVATION.md` | Narrative fix-notes | Superseded by ADR + README — cleanup candidates |
 
