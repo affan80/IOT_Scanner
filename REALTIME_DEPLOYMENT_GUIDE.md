@@ -336,7 +336,7 @@ class AdvancedTrafficSniffer:
 Create `server/.env.production`:
 ```bash
 MONGO_URI=mongodb://localhost:27017/iot_asset_manager
-SECRET_KEY=your-super-secret-key-change-this
+SECRET_KEY=CHANGE_ME_TO_A_LONG_RANDOM_VALUE
 PORT=5001
 SCAN_INTERVAL=300
 ENABLE_AUTO_SCAN=true
