@@ -7,7 +7,8 @@ A local IoT device discovery and monitoring platform: a **Next.js dashboard** wi
 > Project 0 (issue #1) establishes one canonical application path. Decisions:
 > [docs/adr/0001-canonical-stack.md](docs/adr/0001-canonical-stack.md) ·
 > Component map: [docs/INVENTORY.md](docs/INVENTORY.md) ·
-> Security: [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)
+> Security: [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) ·
+> Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Canonical architecture
 
