@@ -1,33 +1,36 @@
 {
-  "name": "iot-scanner",
+  "name": "iot-scanner-client",
   "version": "1.0.0",
-  "description": "IoT Scanner Application",
-  "main": "index.js",
-  "scripts": {
-    "start": "cd client && npm run start",
-    "dev": "cd client && npm run dev",
-    "build": "cd client && npm run build",
-    "server:start": "cd server && npm start",
-    "server:dev": "cd server && npm run dev",
-    "backend:start": "cd Flask_server && source venv/bin/activate && python app.py"
+  "private": true,
+  "description": "Next.js dashboard client for IOT_Scanner (canonical frontend; see docs/adr/0001-canonical-stack.md)",
+  "engines": {
+    "node": ">=20.9.0"
   },
-  "keywords": [
-    "iot",
-    "scanner",
-    "network",
-    "security"
-  ],
-  "author": "Defense Grid",
-  "license": "MIT",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint ."
+  },
   "dependencies": {
-    "next": "^14.2.35",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "clsx": "^2.1.1",
+    "framer-motion": "^15.0.2",
+    "lucide-react": "^1.90.0",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "socket.io-client": "^4.8.4",
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.1.18",
-    "autoprefixer": "^10.4.23",
-    "postcss": "^8.5.6",
-    "tailwindcss": "^4.1.18"
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "babel-plugin-react-compiler": "1.0.0",
+    "eslint": "^9",
+    "eslint-config-next": "^16.5.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5"
   }
 }

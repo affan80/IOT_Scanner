@@ -112,7 +112,10 @@ jspm_packages/
 .yarn-integrity
 
 # dotenv environment variables file
-
+# Never commit real environment files; .env.example is the only exception.
+.env
+.env.*
+!.env.example
 .env.test
 .env.local
 .env.development.local
