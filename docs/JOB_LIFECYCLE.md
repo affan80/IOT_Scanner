@@ -144,8 +144,10 @@ contract v1) — the job payload can never smuggle commands or credentials.
 | `server/tests/test_job_lifecycle.py` | Exhaustive state-machine unit tests (no DB) |
 | `server/tests/test_job_models.py` | Persistence, audit, org-isolation, restart-survival |
 | `server/job_queue.py` | `JobQueue` (bounded) + `JobWorker` (claim, revalidate, execute, recover) |
+| `server/tests/test_jobs_api.py` | REST API suites incl. the parent-issue end-to-end lab discovery |
 | `server/tests/test_job_queue.py` | Queue bounds, end-to-end stub execution, per-rule revalidation, recovery, thread lifecycle |
 | `server/tests/test_job_policy.py` | Idempotency, retry bounds/codes, cancellation (queued + threaded running), expiry, cleanup |
+| `server/jobs_api.py` | `/api/jobs` create/list/detail/history/cancel/retry (org-isolated, audited) |
 
 ## Background queue and local worker (#18)
 
@@ -237,7 +239,40 @@ files are terminated/removed by the adapter contract (covered by the #15
 suite). Orphaned `running` jobs from a dead worker are failed with
 `worker-lost` at recovery time.
 
+## Job APIs and audit trail (#20)
+
+`server/jobs_api.py` (registered by `register_jobs(app)`, after the worker)
+exposes the orchestration engine to the dashboard — org-isolated, behind the
+Project 1 deny-by-default guard:
+
+| Endpoint | Role | Purpose |
+| --- | --- | --- |
+| `POST /api/jobs` | operator+ | Validate (dry-run), persist, authorise, queue, submit — idempotent via `idempotency_key` (replays return the same job, HTTP 200, no duplicate dispatch) |
+| `GET /api/jobs` | viewer+ | Org-scoped, newest-first list; `limit`/`offset`/`status` filters |
+| `GET /api/jobs/<id>` | viewer+ | Full status incl. the validated `iot.tool-result/1` document and evidence references |
+| `GET /api/jobs/<id>/history` | viewer+ | The append-only `job_transitions` audit trail — every lifecycle change with actor, reason and detail |
+| `POST /api/jobs/<id>/cancel` | operator+ | Immediate for queued, cooperative cancel-event interrupt for running |
+| `POST /api/jobs/<id>/retry` | operator+ | Bounded, retryable-only retry (409 otherwise) |
+
+Audit split: **lifecycle transitions** live in `job_transitions` (written in
+the same transaction as each status change, #17); **API-level actions**
+(`job.create`, `job.deduplicated`, `job.create_rejected`, `job.cancel`,
+`job.cancel_rejected`, `job.retry`, `job.retry_rejected`) are appended to the
+Project 1 `AuditEvent` trail.
+
+Failure reporting invariants: status is serialized verbatim (a failed job
+can never look successful), `failure_code` comes from the closed vocabulary,
+`failure_reason` is bounded and control-character-free, and evidence
+references carry digests/sizes only — raw tool output is never embedded.
+
+The parent-issue end-to-end acceptance (authorised discovery against a
+controlled lab target) is exercised by
+`tests/test_jobs_api.py::test_end_to_end_authorised_discovery_on_lab_target`
+through the real API surface with the stub nmap binary.
+
 ## What comes next
 
-- **#20** — job status/history REST APIs over `get_job`/`job_history` and the
-  lifecycle audit trail.
+Sensor milestone (next project phase): secure remote sensor registration,
+mTLS communication, and remote job dispatch — deliberately out of scope for
+Project 3, which delivers the orchestration engine foundation and a single
+local worker.
