@@ -9,6 +9,10 @@ scapy==2.8.0
 eventlet==0.41.4
 prisma==0.15.0
 asgiref==3.13.0
+# Security foundation (Project 1) — SQLAlchemy 2.0 per ADR 0001 migration path
+sqlalchemy==2.0.59
+pymysql==1.2.4
+cryptography==51.0.1
 
 # NOTE (ADR 0001): `prisma` (prisma-client-py) is discontinued upstream and
 # `eventlet` is deprecated; both are kept pinned only until the Phase-1

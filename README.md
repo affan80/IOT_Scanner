@@ -8,6 +8,7 @@ A local IoT device discovery and monitoring platform: a **Next.js dashboard** wi
 > [docs/adr/0001-canonical-stack.md](docs/adr/0001-canonical-stack.md) ·
 > Component map: [docs/INVENTORY.md](docs/INVENTORY.md) ·
 > Security: [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) ·
+> RBAC: [docs/RBAC.md](docs/RBAC.md) ·
 > Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Canonical architecture
@@ -62,10 +63,16 @@ Honest status per issue #1's requirement to distinguish implemented / simulated 
 | "Kismet" wireless / "BlueHydra" Bluetooth panels | **Simulated on Linux** — currently macOS-only `airport` / `system_profiler` CLIs; silently empty on Linux |
 | Risk scoring / vulnerability lists | **Heuristic placeholder** (substring classification; fixed scores; empty vuln lists) |
 | DeviceModal "exploit simulation" | **Visual simulation only** — demonstrates nothing against real devices |
+| Server-side auth, RBAC, org isolation, approved scan scopes, approval gates, rate limits, audit trail (Project 1, #9–#12) | **Implemented** (server-side; see [docs/RBAC.md](docs/RBAC.md)) |
+| Dashboard login UI + scope-aware scan flow in the client | **Planned** — server enforcement is live; client flow is the next frontend task |
 | Distributed sensor grid (Defense Grid target) | **Planned** — starts after Phase 0 (see issue #1 non-goals) |
 
 ## Known limitations
 
+- **All `/api/*` routes except `/api/health` and the auth endpoints now require a session**
+  (Project 1 deny-by-default). The dashboard client does not render a login UI yet, so
+  browser use needs the client login flow (next frontend task); Socket.IO connects are
+  rejected without a session.
 - The backend boots degraded (API fine, scanning disabled with a logged warning) if the
   `nmap` binary is absent; packet capture still requires root.
 - `prisma` (prisma-client-py) is discontinued upstream and `eventlet` is deprecated — both

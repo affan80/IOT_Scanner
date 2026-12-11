@@ -62,6 +62,10 @@ Verified by reading the code paths end-to-end (not just the docs):
 | `requirements.txt` | Python deps | Unpinned; `mysql-connector-python` declared but never imported — repaired in this PR |
 | `.env` | Local secrets | **Was tracked in git — untracked in this PR (sub-issue #7)** |
 | `.env.example` | — | **Added in this PR** |
+| `security_models.py` | SQLAlchemy 2.0 models: organisations, users, hashed sessions, approved scopes, approvals, scan requests, append-only audit events | **Added in Project 1 (#9–#12)** |
+| `security_api.py` | Auth endpoints, deny-by-default `/api/*` guard, RBAC role checks, scope containment validation, intrusive-approval gate, rate limiter, security headers, safe JSON errors, redaction | **Added in Project 1 (#9–#12)** |
+| `tests/test_auth.py`, `tests/test_rbac.py`, `tests/test_scope.py`, `tests/test_hardening.py` | Security acceptance suites (33 tests, in-memory SQLite; no eventlet in the pytest process) | **Added in Project 1** |
+| `tests/security_testbed.py` | Shared app-building fixture for the security suites | **Added in Project 1** |
 | `start_realtime.sh` | Root-only realtime startup | Active |
 | `EVENT_LOOP_FIX.md`, `RISK_BACKEND_ACTIVATION.md` | Narrative fix-notes | Superseded by ADR + README — cleanup candidates |
 

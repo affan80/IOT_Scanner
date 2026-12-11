@@ -38,6 +38,14 @@ CORS_ORIGINS = [
 CORS(app, resources={r"/*": {"origins": CORS_ORIGINS}}, supports_credentials=True, methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "Authorization"])
 socketio = SocketIO(app, cors_allowed_origins=CORS_ORIGINS, async_mode='eventlet')
 
+# --- Security foundation (Project 1: auth, RBAC, scopes, audit) ---
+# Deny-by-default guard: every /api/* path except /api/health and the auth
+# endpoints requires a live session cookie. See docs/RBAC.md.
+from security_api import current_identity, register_security  # noqa: E402
+app.config["SECURITY_CORS_ORIGINS"] = CORS_ORIGINS
+app.config["SECURITY_COOKIE_SECURE"] = FLASK_ENV == "production"
+register_security(app)
+
 # Initialize Managers. Scanner engines degrade gracefully when their external
 # binaries are missing (e.g. nmap) so the API still boots and the dashboard's
 # non-scanner routes keep working; scan attempts then log a clear error.
@@ -162,6 +170,10 @@ def health_check():
 
 @socketio.on('connect')
 def handle_connect():
+    # Reject unauthenticated realtime clients (issue #9): the dashboard must
+    # hold a valid session cookie before it can observe events.
+    if current_identity(app)[0] is None:
+        return False
     print('Client connected')
     emit('status', {'msg': 'Connected to Defense Grid Backend'})
     log_event("User connection established", level='INFO', source='Auth')
