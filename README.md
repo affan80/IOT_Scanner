@@ -1,176 +1,82 @@
-# IoT Scanner using Nmap
+# IOT_Scanner — IoT Defense Grid (Phase 0 baseline)
 
-A comprehensive IoT device discovery and security analysis tool built with Python (Flask) and React.js.
+A local IoT device discovery and monitoring platform: a **Next.js dashboard** wired over
+**Socket.IO** to a **Flask realtime backend** that scans with Nmap/Scapy and persists to
+**MySQL**.
 
-## Features
+> Project 0 (issue #1) establishes one canonical application path. Decisions:
+> [docs/adr/0001-canonical-stack.md](docs/adr/0001-canonical-stack.md) ·
+> Component map: [docs/INVENTORY.md](docs/INVENTORY.md) ·
+> Security: [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)
 
-- **Network Range Scanning**: Scan entire network ranges for IoT devices
-- **Single Device Analysis**: Deep scan individual IP addresses
-- **IoT Device Detection**: Identifies common IoT devices (Raspberry Pi, Arduino, ESP8266/ESP32, etc.)
-- **Vulnerability Assessment**: Checks for common IoT security issues
-- **Service Enumeration**: Discovers running services and their versions
-- **OS Detection**: Identifies operating systems of discovered devices
-- **Web Interface**: Clean, responsive React-based frontend
+## Canonical architecture
 
-## Architecture
+| Layer | Path | Stack | Entry point |
+| --- | --- | --- | --- |
+| Frontend | `client/` | Next.js 16 (App Router), React 19, Tailwind 4, socket.io-client | `cd client && npm run dev` → http://localhost:3000 |
+| Backend | `server/` | Flask 3.1, Flask-SocketIO (eventlet), prisma-client-py → MySQL 8.x | `sudo bash server/start_realtime.sh` → http://localhost:5001 |
+| Legacy (frozen) | `Flask_server/` | old self-contained Flask app | **not part of the canonical path** — retirement plan in the ADR |
 
-```
-IOT_Scanner/
-├── Flask_server/
-│   ├── iot_scanner.py    # Main Flask API with IoT scanning logic
-│   ├── requirements.txt  # Python dependencies
-│   └── scanner.py        # Basic scanner (legacy)
-├── iot_ui/
-│   ├── src/
-│   │   └── app/
-│   │       └── page.js   # React frontend
-│   └── package.json      # Node.js dependencies
-└── README.md
-```
+The realtime contract (Socket.IO events `new_log`, `traffic_data`, `scan_complete`,
+`new_device_discovered`, `tools_update` + `/api/*` REST) lives in `server/app.py` and
+`client/app/page.tsx` / `client/app/logs/page.tsx`.
 
-## Installation & Setup
+## Quickstart (fresh clone)
 
-### Prerequisites
+Prerequisites: **Python 3.12+**, **Node.js ≥ 20.9 (24 LTS recommended)**, **MySQL 8.x**,
+`nmap` (optional but recommended). Packet capture and Nmap need **root**.
 
-- Python 3.7+
-- Node.js 14+
-- nmap installed on your system
+```bash
+# 1. Bootstrap everything (venv, deps, prisma client, .env template)
+bash start.sh
 
-### Backend Setup (Flask)
+# 2. Configure credentials
+edit server/.env          # DATABASE_URL (MySQL), SECRET_KEY, CORS_ORIGINS
 
-1. Navigate to the Flask server directory:
-   ```bash
-   cd Flask_server
-   ```
+# 3. Run the backend
+sudo bash server/start_realtime.sh
+#    API-only dev without root:  cd server && source venv/bin/activate && FLASK_DEBUG=1 python app.py
 
-2. Install Python dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. Install nmap if not already installed:
-   - **Ubuntu/Debian**: `sudo apt-get install nmap`
-   - **macOS**: `brew install nmap`
-   - **Windows**: Download from [nmap.org](https://nmap.org/download.html)
-
-4. Run the Flask server:
-   ```bash
-   python iot_scanner.py
-   ```
-
-The API will be available at `http://localhost:5000`
-
-### Frontend Setup (React)
-
-1. Navigate to the React app directory:
-   ```bash
-   cd iot_ui
-   ```
-
-2. Install Node.js dependencies:
-   ```bash
-   npm install
-   ```
-
-3. Start the development server:
-   ```bash
-   npm run dev
-   ```
-
-The web interface will be available at `http://localhost:3000`
-
-## API Endpoints
-
-### POST /scan/network
-Scan a network range for IoT devices.
-
-**Request:**
-```json
-{
-  "target": "192.168.1.0/24"
-}
+# 4. Run the dashboard
+cd client && npm run dev   # http://localhost:3000
 ```
 
-### POST /scan/device
-Scan a single IP address.
+Root tasks (`npm run`): `setup`, `dev:backend`, `dev:client`, `build:client`, `test:backend`.
 
-**Request:**
-```json
-{
-  "target": "192.168.1.100"
-}
-```
+CI runs on every push/PR (`.github/workflows/ci.yml`): backend hygiene + smoke tests
+(`server/tests/`) and a client lint + production build.
 
-### GET /info
-Get API information and version.
+## Capability truth table
 
-## Usage
+Honest status per issue #1's requirement to distinguish implemented / simulated / planned
+(fully referenced in [docs/INVENTORY.md §4](docs/INVENTORY.md)):
 
-1. Start both the Flask backend and React frontend servers
-2. Open your browser to `http://localhost:3000`
-3. Choose between scanning a network range or a single device
-4. Enter the target IP range or address
-5. Click "Start Scan" to begin discovery
-6. Review the results showing detected devices, their services, and potential vulnerabilities
+| Capability | Status |
+| --- | --- |
+| Nmap network + per-IP discovery, stored in MySQL | **Implemented** (needs `nmap`) |
+| Packet sniffing with live counters + PCAP export | **Implemented** (needs root) |
+| Realtime dashboard, logs, stats, device profiles | **Implemented** |
+| Firewall rule store + REST API | **Implemented** |
+| Firewall *enforcement* via `pfctl` | **macOS-only** (no Linux backend yet) |
+| "Kismet" wireless / "BlueHydra" Bluetooth panels | **Simulated on Linux** — currently macOS-only `airport` / `system_profiler` CLIs; silently empty on Linux |
+| Risk scoring / vulnerability lists | **Heuristic placeholder** (substring classification; fixed scores; empty vuln lists) |
+| DeviceModal "exploit simulation" | **Visual simulation only** — demonstrates nothing against real devices |
+| Distributed sensor grid (Defense Grid target) | **Planned** — starts after Phase 0 (see issue #1 non-goals) |
 
-## IoT Device Detection
+## Known limitations
 
-The scanner identifies IoT devices based on:
-- **Port signatures**: Common IoT service ports (1883, 8883, 8080, 8443, etc.)
-- **Service banners**: Device-specific service responses
-- **Hostname patterns**: Device naming conventions
-- **OS fingerprinting**: Operating system characteristics
+- The backend boots degraded (API fine, scanning disabled with a logged warning) if the
+  `nmap` binary is absent; packet capture still requires root.
+- `prisma` (prisma-client-py) is discontinued upstream and `eventlet` is deprecated — both
+  are pinned and scheduled for migration in [ADR 0001](docs/adr/0001-canonical-stack.md).
+- `API_BASE` is hardcoded to `http://localhost:5001` in three client pages (follow-up:
+  `NEXT_PUBLIC_API_BASE`).
+- Scanning networks you do not own or are not authorized to test is illegal; this tool is
+  for authorized local networks only.
 
-Supported device types include:
-- Raspberry Pi
-- Arduino Yun
-- ESP8266/ESP32
-- Amazon Echo/Alexa
-- Google Home/Nest
-- Philips Hue
-- Samsung SmartThings
-- TP-Link devices
-- Xiaomi/Mi devices
+## Documentation map
 
-## Security Analysis
-
-The scanner checks for:
-- **Default credentials**: Services with known default passwords
-- **Outdated services**: Old versions of common services
-- **Unnecessary services**: Exposed services that shouldn't be public
-- **Open ports**: Port exposure analysis
-
-## Development
-
-### Adding New Device Signatures
-
-Edit the `iot_signatures` dictionary in `Flask_server/iot_scanner.py` to add new device detection patterns:
-
-```python
-'device_signatures': {
-    'New Device': ['keyword1', 'keyword2', 'keyword3'],
-}
-```
-
-### Custom Vulnerability Checks
-
-Add new vulnerability checks in the `check_vulnerabilities` method of the `IoTScanner` class.
-
-## Troubleshooting
-
-### Common Issues
-
-1. **nmap not found**: Ensure nmap is installed and in your system PATH
-2. **Permission denied**: Run with appropriate permissions (may need sudo on Linux/macOS)
-3. **Network unreachable**: Check your network configuration and firewall settings
-4. **CORS errors**: Ensure the Flask server is running and accessible
-
-### Security Notes
-
-- This tool is for educational and authorized network testing only
-- Always obtain proper authorization before scanning networks you don't own
-- Some features may require elevated privileges (sudo/administrator access)
-
-## License
-
-This project is provided as-is for educational purposes.
+Current, maintained docs live in `docs/` and this README. The many root-level
+`*.md` files (DEPLOYMENT, RAILPACK_*, AUTO_DISCOVERY, RISK_*, …) are older point-in-time
+narratives kept for history — where they disagree with the docs above, the docs above win;
+they are scheduled for cleanup (ADR migration map).

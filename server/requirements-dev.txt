@@ -1,0 +1,2 @@
+# Test/CI-only dependencies (not needed at runtime).
+pytest==9.2.0
