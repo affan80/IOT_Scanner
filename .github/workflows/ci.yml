@@ -1,0 +1,81 @@
+# Baseline CI for IOT_Scanner (Project 0, sub-issue #8; parent #1).
+#
+# Two jobs:
+#   server-tests  — hygiene tests + application smoke test (imports app.py,
+#                   so the prisma client must be generated first)
+#   client-build  — npm ci + lint + production build of the Next.js client
+#
+# Docs: docs/INVENTORY.md (entrypoints), docs/adr/0001-canonical-stack.md (stack).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server-tests:
+    name: Backend — hygiene + app smoke
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            server/requirements.txt
+            server/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      # python-nmap shells out to the real nmap binary; install it so the
+      # NetworkScanner constructor takes its normal (non-degraded) path.
+      - name: Install nmap
+        run: sudo apt-get update -q && sudo apt-get install -y -q nmap
+
+      # prisma-client-py raises RuntimeError on import until generated.
+      - name: Generate Prisma client
+        run: prisma generate
+
+      - name: Run baseline tests
+        run: python -m pytest tests/ -v
+
+  client-build:
+    name: Frontend — lint + production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install dependencies (lockfile must be in sync)
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Production build
+        run: npm run build
