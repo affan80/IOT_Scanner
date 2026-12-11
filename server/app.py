@@ -46,6 +46,12 @@ app.config["SECURITY_CORS_ORIGINS"] = CORS_ORIGINS
 app.config["SECURITY_COOKIE_SECURE"] = FLASK_ENV == "production"
 register_security(app)
 
+# --- Tool registry API (Project 2: adapter contract, registry, nmap) ---
+# Read-only listing + dry-run validation; job execution arrives in Project 3.
+# Must come after register_security (shares the auth guard and audit store).
+from tools_api import register_tools  # noqa: E402
+register_tools(app)
+
 # Initialize Managers. Scanner engines degrade gracefully when their external
 # binaries are missing (e.g. nmap) so the API still boots and the dashboard's
 # non-scanner routes keep working; scan attempts then log a clear error.
