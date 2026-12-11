@@ -1,0 +1,127 @@
+name: Sequential issue gates
+
+on:
+  issues:
+    types: [opened, edited, closed, reopened]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: sequential-issue-gates
+  cancel-in-progress: false
+
+jobs:
+  synchronize:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reconcile issue dependencies
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            // Each child chain is sequential. A phase's first child unlocks
+            // only after the previous phase's parent issue is completed.
+            const blockers = {
+              1: [],
+              2: [1],
+              3: [2],
+              4: [3],
+              5: [],
+              6: [5],
+              7: [6],
+              8: [7],
+              9: [1],
+              10: [9],
+              11: [10],
+              12: [11],
+              13: [2],
+              14: [13],
+              15: [14],
+              16: [15],
+              17: [3],
+              18: [17],
+              19: [18],
+              20: [19],
+            };
+
+            const children = {
+              1: [5, 6, 7, 8],
+              2: [9, 10, 11, 12],
+              3: [13, 14, 15, 16],
+              4: [17, 18, 19, 20],
+            };
+
+            const gateLabels = {
+              blocked: { name: "blocked", color: "B60205", description: "Waiting for prerequisite issue(s) to be completed" },
+              ready: { name: "ready", color: "0E8A16", description: "Prerequisites completed; ready to work" },
+            };
+
+            for (const label of Object.values(gateLabels)) {
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name: label.name });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({ owner, repo, ...label });
+              }
+            }
+
+            const ids = Object.keys(blockers).map(Number);
+            const states = new Map();
+            for (const number of ids) {
+              const { data } = await github.rest.issues.get({ owner, repo, issue_number: number });
+              states.set(number, data);
+            }
+
+            const prerequisitesClosed = (number) =>
+              blockers[number].every((dependency) => states.get(dependency)?.state === "closed");
+
+            // A parent phase is completed automatically when all its child
+            // issues are closed and its own prerequisites are satisfied.
+            let changed = true;
+            while (changed) {
+              changed = false;
+              for (const [parentText, childNumbers] of Object.entries(children)) {
+                const parent = Number(parentText);
+                const parentIssue = states.get(parent);
+                const allChildrenClosed = childNumbers.every((n) => states.get(n)?.state === "closed");
+                if (parentIssue.state === "open" && allChildrenClosed && prerequisitesClosed(parent)) {
+                  const { data } = await github.rest.issues.update({
+                    owner, repo, issue_number: parent, state: "closed", state_reason: "completed"
+                  });
+                  states.set(parent, data);
+                  changed = true;
+                }
+              }
+            }
+
+            // Do not allow an issue to remain closed while its prerequisite
+            // is still open. Reopen it and mark it blocked.
+            for (const number of ids) {
+              let issue = states.get(number);
+              if (issue.state === "closed" && !prerequisitesClosed(number)) {
+                const { data } = await github.rest.issues.update({
+                  owner, repo, issue_number: number, state: "open"
+                });
+                issue = data;
+                states.set(number, data);
+              }
+
+              const currentLabels = issue.labels.map((label) =>
+                typeof label === "string" ? label : label.name
+              ).filter((name) => name !== "blocked" && name !== "ready");
+
+              if (issue.state === "open") {
+                currentLabels.push(prerequisitesClosed(number) ? "ready" : "blocked");
+              }
+
+              await github.rest.issues.setLabels({
+                owner, repo, issue_number: number, labels: currentLabels
+              });
+            }
+
+            core.info("Sequential issue gates synchronized for issues #1–#20.");
