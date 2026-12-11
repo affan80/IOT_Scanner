@@ -29,11 +29,13 @@ from datetime import datetime
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -51,6 +53,14 @@ class ScanJob(Base):
     """A durable, restart-surviving record of one authorised scan job."""
 
     __tablename__ = "scan_jobs"
+    # Idempotency keys (#19) are unique PER ORGANISATION, not globally:
+    # two tenants may independently submit with the same client key.
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id", "idempotency_key",
+            name="uq_scan_jobs_org_idempotency_key",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     organisation_id: Mapped[int] = mapped_column(
@@ -118,12 +128,27 @@ class ScanJob(Base):
     # job_service.store_result before persisting.
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
-    # --- reserved for #19 (behaviour ships there, schema is stable now) -----
+    # --- idempotency, deadlines, retries, cancellation (#19) ------------------
+    # Client-supplied deduplication key: repeated submissions with the same
+    # key resolve to THIS row instead of launching duplicate work
+    # (job_service.get_or_create_job + the unique constraint below).
     idempotency_key: Mapped[str | None] = mapped_column(
-        String(IDEMPOTENCY_KEY_MAX), unique=True, nullable=True, index=True
+        String(IDEMPOTENCY_KEY_MAX), nullable=True, index=True
     )
+    # Absolute deadline; enforced by the worker (expired terminal state).
     deadline_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # Retry chain (#19): points at the failed job this attempt re-runs.
+    # Terminal states stay absorbing — a retry is a NEW durable job whose
+    # depth is bounded by walking this chain (MAX_JOB_RETRIES).
+    retry_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("scan_jobs.id"), nullable=True, index=True
+    )
+    # Set by job_service.request_cancellation while the job is running; the
+    # worker's cancel event interrupts the adapter at its defined granularity.
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
     )
 
     transitions: Mapped[list["JobTransition"]] = relationship(

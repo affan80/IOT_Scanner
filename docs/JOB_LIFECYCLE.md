@@ -145,6 +145,7 @@ contract v1) — the job payload can never smuggle commands or credentials.
 | `server/tests/test_job_models.py` | Persistence, audit, org-isolation, restart-survival |
 | `server/job_queue.py` | `JobQueue` (bounded) + `JobWorker` (claim, revalidate, execute, recover) |
 | `server/tests/test_job_queue.py` | Queue bounds, end-to-end stub execution, per-rule revalidation, recovery, thread lifecycle |
+| `server/tests/test_job_policy.py` | Idempotency, retry bounds/codes, cancellation (queued + threaded running), expiry, cleanup |
 
 ## Background queue and local worker (#18)
 
@@ -184,10 +185,59 @@ contract v1) — the job payload can never smuggle commands or credentials.
   the worker via `register_job_worker(app)`; its background thread starts
   only with `JOBS_WORKER_AUTOSTART=1` (see `server/.env.example`).
 
+## Idempotency, retries, cancellation, deadlines, cleanup (#19)
+
+### Idempotent submission
+`job_service.get_or_create_job` resolves repeated submissions with the same
+client `idempotency_key` to the *same* durable row — a repeated submission
+never launches duplicate work. Keys are unique **per organisation**
+(`uq_scan_jobs_org_idempotency_key`), so two tenants may independently use
+the same key; a race between concurrent submissions is resolved by the
+unique constraint (the loser re-reads the winner's row).
+
+### Bounded retry policy
+A retry is a **new durable job** (`retry_of_id` → the failed attempt);
+terminal states stay absorbing — nothing is ever resurrected.
+
+| Rule | Value |
+| --- | --- |
+| Retryable codes only | `spawn-failure`, `timeout`, `tool-version-unknown`, `worker-lost` |
+| Never retried | `invalid-input`, `target-out-of-scope`, `profile-not-allowed`, `not-authorized`, `adapter-unregistered`, `tool-missing`, `tool-crashed`, `output-unsafe`, `output-unparseable`, `internal-error`, `cancelled` |
+| Bound | `MAX_JOB_RETRIES = 2` per logical job (chain depth via `retry_of_id`) ⇒ at most 3 executions |
+| Deadline | never copied to the retry; the adapter profile timeout still applies |
+| Audit | the retry job's `job_transitions` history records `bounded retry of job <id>` |
+
+`JobWorker` schedules the bounded retry automatically after a retryable
+failure (`failed-with-retry`); `retry_job` is also callable directly.
+
+### Cancellation
+- `queued` (and any pre-dispatch state): `request_cancellation` transitions
+  to `cancelled` immediately; stale queue entries become no-ops because the
+  worker only claims `queued` jobs.
+- `running`: sets `cancel_requested` (durable) and the caller signals
+  `JobWorker.request_cancel(job_id)`, which sets the execution's cancel
+  event; the adapter terminates its process group and returns a
+  `cancelled` result which the worker maps to the terminal state.
+  Cancellation of a running job is cooperative at the adapter's defined
+  granularity — if the adapter finishes first, the job completes honestly.
+- terminal jobs: rejected (absorbing).
+
+### Deadlines and expiry
+`deadline_at` is enforced twice by the worker: a deadline already passed
+before execution ends the job `expired` (code `deadline-exceeded`); a
+timeout that blows the absolute deadline during execution also ends it
+`expired`. Timeouts from the adapter's own profile limit (deadline still in
+the future) remain `failed`/`timeout` and are retryable.
+
+### Cleanup
+After **every** terminal path (completed, failed, expired, cancelled) the
+worker releases the job's cancel event (`_release_cancel_event`), so no
+per-execution state survives; adapter-level process groups and temp evidence
+files are terminated/removed by the adapter contract (covered by the #15
+suite). Orphaned `running` jobs from a dead worker are failed with
+`worker-lost` at recovery time.
+
 ## What comes next
 
-- **#19** — idempotency/deduplication via `idempotency_key`, bounded retries
-  for retryable failure codes, deadlines/expiry via `deadline_at`
-  (`expired` terminal state), cancellation and safe cleanup.
 - **#20** — job status/history REST APIs over `get_job`/`job_history` and the
   lifecycle audit trail.
