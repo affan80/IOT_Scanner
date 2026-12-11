@@ -322,6 +322,36 @@ def attach_evidence(
     return job
 
 
+def store_result(
+    session: Session,
+    job_id: int,
+    *,
+    organisation_id: int,
+    result_summary: dict,
+) -> ScanJob:
+    """Persist the normalized ``iot.tool-result/1`` document on a job (#18).
+
+    Called by the worker when the job reaches ``processed``. The summary is
+    validated against the result schema before storing so consumers (#20)
+    can rely on its shape.
+    """
+    job = get_job(session, job_id, organisation_id=organisation_id)
+    if job is None:
+        raise JobNotFound(f"job {job_id} not found for organisation {organisation_id}")
+    from tools.results import validate_result_dict
+
+    violations = validate_result_dict(result_summary)
+    if violations:
+        raise JobError("result_summary: " + "; ".join(violations[:5]))
+    job.result = dict(result_summary)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return job
+
+
 def deadline_minutes_from_now(minutes: int):
     """Helper used by callers to set ``deadline_at`` (kept tiny + tested)."""
     if not isinstance(minutes, int) or isinstance(minutes, bool) or minutes <= 0:

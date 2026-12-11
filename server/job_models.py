@@ -112,6 +112,12 @@ class ScanJob(Base):
     # references produced by the worker (#18); append-only via job_service.
     evidence_refs: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
 
+    # --- parsed result (#18) --------------------------------------------------
+    # Normalized ``iot.tool-result/1`` document stored by the worker when the
+    # job reaches ``processed``. Validated against the result schema by
+    # job_service.store_result before persisting.
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     # --- reserved for #19 (behaviour ships there, schema is stable now) -----
     idempotency_key: Mapped[str | None] = mapped_column(
         String(IDEMPOTENCY_KEY_MAX), unique=True, nullable=True, index=True

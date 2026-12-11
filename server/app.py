@@ -58,6 +58,14 @@ register_security(app)
 from tools_api import register_tools  # noqa: E402
 register_tools(app)
 
+# --- Job queue + single local worker (Project 3, issue #18) ---
+# Durable bounded queue + worker that claims queued jobs, revalidates
+# authorisation/scope at execution time and runs registered adapters only.
+# The background thread starts only when JOBS_WORKER_AUTOSTART=1 (see
+# docs/JOB_LIFECYCLE.md); the REST surface for jobs arrives with #20.
+from job_queue import register_job_worker  # noqa: E402
+register_job_worker(app)
+
 # Initialize Managers. Scanner engines degrade gracefully when their external
 # binaries are missing (e.g. nmap) so the API still boots and the dashboard's
 # non-scanner routes keep working; scan attempts then log a clear error.

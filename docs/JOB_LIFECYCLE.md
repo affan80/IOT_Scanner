@@ -140,17 +140,54 @@ contract v1) — the job payload can never smuggle commands or credentials.
 | --- | --- |
 | `server/job_lifecycle.py` | Pure state machine: states, `LEGAL_TRANSITIONS`, `validate_transition`, failure-code vocabulary |
 | `server/job_models.py` | ORM models `ScanJob` + `JobTransition` on the shared security `Base` |
-| `server/job_service.py` | `create_job`, `transition_job`, `get_job`, `job_history`, `attach_evidence`, `validate_job_args` |
+| `server/job_service.py` | `create_job`, `transition_job`, `get_job`, `job_history`, `attach_evidence`, `store_result`, `validate_job_args` |
 | `server/tests/test_job_lifecycle.py` | Exhaustive state-machine unit tests (no DB) |
-| `server/tests/test_job_models.py` | Persistence, audit, org isolation, restart-survival tests |
+| `server/tests/test_job_models.py` | Persistence, audit, org-isolation, restart-survival |
+| `server/job_queue.py` | `JobQueue` (bounded) + `JobWorker` (claim, revalidate, execute, recover) |
+| `server/tests/test_job_queue.py` | Queue bounds, end-to-end stub execution, per-rule revalidation, recovery, thread lifecycle |
+
+## Background queue and local worker (#18)
+
+`server/job_queue.py` integrates the model with the consolidated stack:
+
+- **The database is the queue of record.** The in-memory `JobQueue` is only a
+  bounded wake-up channel of job IDs (`maxsize=100`; a full channel refuses
+  new IDs and the durable row simply stays `queued`). Nothing durable can be
+  lost by a crash.
+- **`JobWorker.claim`** atomically moves one persisted `queued` job to
+  `running` (a duplicate delivery loses the race and is skipped).
+- **Execution-time revalidation (independent, worker-side).** Before any
+  execution the worker re-reads the database and enforces, in order:
+  organisation exists → creator active → approved scope live and owned by
+  the job's organisation → every target contained in the scope networks →
+  adapter registered → profile exists in the manifest → profile category
+  allowed by the scope → live administrator approval for intrusive profiles.
+  Any failure moves the job to `failed` with a closed-vocabulary code
+  (`target-out-of-scope`, `profile-not-allowed`, `not-authorized`,
+  `adapter-unregistered`, `invalid-input`).
+- **No arbitrary command path.** The worker calls `adapter.execute(targets,
+  profile_id, scope_networks=..., allowed_profiles=..., approval_granted=...)`
+  on a registry adapter; argv comes from predefined profile templates only
+  (contract v1).
+- **Results and evidence.** A `completed` adapter result drives
+  `running → collected` (evidence reference with the sha256 digest),
+  `collected → processed` (normalized `iot.tool-result/1` document stored on
+  `ScanJob.result`, schema-validated), `processed → completed`. Adapter
+  `failed`/`timeout` results map to `failed` with the adapter's error code;
+  `cancelled` results map to the `cancelled` terminal state. A job is never
+  marked completed unless the adapter reported success.
+- **Restart reliability.** `recover_orphans()` re-enqueues persisted
+  `queued` jobs (bounded, oldest first) and moves `running` jobs orphaned by
+  a dead worker to `failed` with code `worker-lost`.
+- **Bounded resources.** One worker thread, bounded queue, and the adapter
+  contract's own limits (timeout, output bytes, target count). The app wires
+  the worker via `register_job_worker(app)`; its background thread starts
+  only with `JOBS_WORKER_AUTOSTART=1` (see `server/.env.example`).
 
 ## What comes next
 
-- **#18** — background queue + single local worker: consumes persisted
-  `queued` jobs, revalidates authorisation at execution time, runs registered
-  adapters, appends evidence references.
 - **#19** — idempotency/deduplication via `idempotency_key`, bounded retries
-  for retryable failure codes, deadlines via `deadline_at`, cancellation and
-  safe cleanup.
+  for retryable failure codes, deadlines/expiry via `deadline_at`
+  (`expired` terminal state), cancellation and safe cleanup.
 - **#20** — job status/history REST APIs over `get_job`/`job_history` and the
   lifecycle audit trail.
