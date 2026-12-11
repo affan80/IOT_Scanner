@@ -20,10 +20,13 @@ interface ModalProps {
 }
 
 export default function DeviceModal({ device, onClose }: ModalProps) {
-    if (!device) return null;
-
+    // Hooks must run unconditionally (rules-of-hooks): the early return
+    // previously sat ABOVE these useState calls, breaking hook order when
+    // a device was selected after the modal had rendered empty.
     const [exploitLog, setExploitLog] = React.useState<string[]>([]);
     const [isExploiting, setIsExploiting] = React.useState(false);
+
+    if (!device) return null;
 
     const runExploitSim = () => {
         setIsExploiting(true);
