@@ -45,8 +45,13 @@ def test_server_python_files_compile():
 
 def test_no_tracked_file_contains_leaked_secrets():
     """Regression guard: the committed credentials must never reappear in git."""
+    # The test file itself defines the pattern list below, so it trivially
+    # matches; every OTHER tracked file must be free of the patterns.
+    self_path = Path(__file__).resolve().relative_to(REPO_DIR).as_posix()
     hits = []
     for path in _tracked_files():
+        if path.as_posix() == self_path:
+            continue
         full = REPO_DIR / path
         if not full.is_file() or full.suffix in {".png", ".jpg", ".ico", ".svg"}:
             continue
