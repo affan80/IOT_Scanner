@@ -46,8 +46,14 @@ jobs:
 
       # python-nmap shells out to the real nmap binary; install it so the
       # NetworkScanner constructor takes its normal (non-degraded) path.
+      # Third-party apt repos baked into runner images occasionally 403
+      # (e.g. packages.microsoft.com); refresh best-effort and fall back to
+      # the image's cached package lists — nmap itself lives in Ubuntu main.
       - name: Install nmap
-        run: sudo apt-get update -q && sudo apt-get install -y -q nmap
+        run: |
+          sudo apt-get update -q || \
+            echo "::warning::apt-get update failed on third-party repos; using cached lists"
+          sudo apt-get install -y -q nmap
 
       # prisma-client-py raises RuntimeError on import until generated.
       - name: Generate Prisma client
