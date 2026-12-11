@@ -64,8 +64,12 @@ Verified by reading the code paths end-to-end (not just the docs):
 | `.env.example` | — | **Added in this PR** |
 | `security_models.py` | SQLAlchemy 2.0 models: organisations, users, hashed sessions, approved scopes, approvals, scan requests, append-only audit events | **Added in Project 1 (#9–#12)** |
 | `security_api.py` | Auth endpoints, deny-by-default `/api/*` guard, RBAC role checks, scope containment validation, intrusive-approval gate, rate limiter, security headers, safe JSON errors, redaction | **Added in Project 1 (#9–#12)** |
+| `tools/` | Tool adapter package: `contract.py` (versioned manifest validation), `registry.py` (trust-gated registry + health), `nmap_adapter.py` (safe discovery adapter), `results.py` (`iot.tool-result/1`), `conformance.py` (reusable suite) | **Added in Project 2 (#13–#16)** — see docs/TOOL_ADAPTERS.md |
+| `tools_api.py` | `/api/tools` listing + `/api/tools/<id>/validate` dry-run endpoint; org-isolated scope checks; `tool.validate*` audit actions | **Added in Project 2 (#13–#16)** |
 | `tests/test_auth.py`, `tests/test_rbac.py`, `tests/test_scope.py`, `tests/test_hardening.py` | Security acceptance suites (33 tests, in-memory SQLite; no eventlet in the pytest process) | **Added in Project 1** |
+| `tests/test_tools_contract.py`, `tests/test_tools_registry.py`, `tests/test_nmap_adapter.py`, `tests/test_tools_conformance.py` | Adapter-contract, registry, nmap-safety and conformance suites (121 tests; stub binary so nmap is not required) | **Added in Project 2** |
 | `tests/security_testbed.py` | Shared app-building fixture for the security suites | **Added in Project 1** |
+| `tests/tools_stubs.py` | Stub tool binary + canned XML fixtures for adapter tests | **Added in Project 2** |
 | `start_realtime.sh` | Root-only realtime startup | Active |
 | `EVENT_LOOP_FIX.md`, `RISK_BACKEND_ACTIVATION.md` | Narrative fix-notes | Superseded by ADR + README — cleanup candidates |
 
