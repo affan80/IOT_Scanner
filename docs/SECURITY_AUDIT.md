@@ -53,6 +53,15 @@ literal is burned — generate a new one: `python3 -c "import secrets; print(sec
 
 ### 3.2 Purge the secret from git history
 
+> **STATUS — EXECUTED 2026-12-12.** `server/.env` was purged from the entire
+> history of `main` and `docs/defense-grid-distributed-architecture` with
+> `git filter-repo` and force-pushed. Verification on a fresh clone:
+> `git log --all --oneline -- server/.env` → **0 commits**. All commit SHAs
+> changed — every existing clone must be re-cloned. GitHub may still serve
+> orphaned pre-rewrite commits by direct SHA for some time (§3.3); treat the
+> old values as burned regardless. Credential rotation (§3.1) remains an
+> owner action.
+
 `git rm --cached` does **not** rewrite history. The credential stays recoverable from
 history unless the owner rewrites it. Preferred modern tool (`git filter-repo`), run from
 a **fresh clone** after all branches are merged and collaborators are notified:
@@ -102,5 +111,6 @@ git log --all --oneline -- server/.env          # must return nothing
 
 - [x] Secret/configuration inventory completed — §1
 - [ ] Real exposed credentials rotated — **owner action required** (§3.1); PR-side work is complete
+- [x] History purge of `server/.env` — **done 2026-12-12** (§3.2 status note); re-clone required for all existing clones
 - [x] Safe example environment file and configuration validation added — `server/.env.example` + `tests/test_repo_hygiene.py`
 - [x] Debug and permissive defaults are not used in production — §2.4, §4
