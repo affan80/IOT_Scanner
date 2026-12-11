@@ -369,19 +369,76 @@ def test_claim_rejects_illegal_duplicate_claim(factory, seed, scope, worker):
 # --------------------------------------------------------------------------- #
 # Worker thread lifecycle
 # --------------------------------------------------------------------------- #
-def test_worker_thread_drains_queue_and_stops(factory, seed, scope, worker):
-    job_id = _queued_job(factory, seed, scope["id"])
-    assert worker.is_running is False
-    worker.start()
-    assert worker.is_running is True
-    worker.start()  # idempotent: no second thread
-    assert worker.submit(job_id) is True
+def test_worker_thread_drains_queue_and_stops(tmp_path):
+    """Threaded end-to-end run on a FILE-backed database.
 
-    deadline = time.monotonic() + 10
-    while _job(factory, job_id).status != "completed" and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert _job(factory, job_id).status == "completed"
+    The in-memory StaticPool shares one sqlite connection between threads,
+    which is safe only for single-threaded tests; a real concurrent worker
+    needs per-connection handles, so this test uses a file database with a
+    busy timeout (mirrors production behaviour).
+    """
+    from tools.nmap_adapter import NmapAdapter as _NA
+    from tools.registry import ToolRegistry as _TR
+    from tools_stubs import make_stub_tool as _stub, write_fixture as _fx
 
-    worker.stop(timeout=5)
-    assert worker.is_running is False
-    worker.stop(timeout=1)  # double stop is safe
+    engine = create_engine(
+        f"sqlite:///{tmp_path}/worker-thread.db",
+        connect_args={"timeout": 15},
+    )
+    Base.metadata.create_all(engine)
+    factory = make_session_factory(engine)
+    worker = None
+    try:
+        with factory() as session:
+            org = Organisation(name="Thread Org")
+            session.add(org)
+            session.flush()
+            user = User(organisation_id=org.id, username="thread-operator", role="operator")
+            user.set_password("a-long-test-password")
+            session.add(user)
+            session.flush()
+            scope_row = ApprovedScope(
+                organisation_id=org.id, name="lab-net",
+                networks=["192.0.2.0/24"], allowed_profiles=["passive", "active"],
+            )
+            session.add(scope_row)
+            session.commit()
+            org_id, user_id, scope_id = org.id, user.id, scope_row.id
+
+        stub = _stub(tmp_path)
+        import os as _os
+
+        _os.environ["FAKE_NMAP_XML"] = str(_fx(tmp_path, "good-thread.xml", GOOD_XML))
+        _os.environ["FAKE_EXIT_CODE"] = "0"
+        _os.environ.pop("FAKE_DELAY", None)
+        registry = _TR()
+        registry.register(_NA(binary_path=str(stub)))
+        worker = JobWorker({"session_factory": factory}, registry=registry)
+
+        job_id = _queued_job(factory, {"org_id": org_id, "user_id": user_id}, scope_id)
+
+        assert worker.is_running is False
+        worker.start()
+        assert worker.is_running is True
+        worker.start()  # idempotent: no second thread
+        assert worker.submit(job_id) is True
+
+        deadline = time.monotonic() + 15
+        status = None
+        while time.monotonic() < deadline:
+            try:
+                status = _job(factory, job_id).status
+            except Exception:
+                status = None  # transient sqlite lock — retry
+            if status == "completed":
+                break
+            time.sleep(0.05)
+        assert status == "completed"
+
+        worker.stop(timeout=5)
+        assert worker.is_running is False
+        worker.stop(timeout=1)  # double stop is safe
+    finally:
+        if worker is not None:
+            worker.stop(timeout=1)
+        engine.dispose()
