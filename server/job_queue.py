@@ -38,7 +38,13 @@ from sqlalchemy import select
 
 from job_lifecycle import IllegalTransition
 from job_models import ScanJob
-from job_service import attach_evidence, store_result, transition_job
+from job_service import (
+    RETRYABLE_FAILURE_CODES,
+    attach_evidence,
+    retry_job,
+    store_result,
+    transition_job,
+)
 from security_models import (
     ApprovedScope,
     Organisation,
@@ -151,6 +157,9 @@ class JobWorker:
         self._poll_interval_s = poll_interval_s
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        # job_id -> cancel event for executions live in THIS process (#19).
+        self._cancel_events: dict[int, threading.Event] = {}
+        self._cancel_lock = threading.Lock()
 
     # ------------------------------------------------------------------ #
     # Enqueue / recovery
@@ -322,18 +331,77 @@ class JobWorker:
             return True, None, None, context
 
     # ------------------------------------------------------------------ #
+    # Cancellation bridge (#19)
+    # ------------------------------------------------------------------ #
+    def request_cancel(self, job_id: int) -> bool:
+        """Signal the cancel event of a live execution in this process.
+
+        Returns True when an execution is currently live here and its event
+        was set. The durable ``cancel_requested`` flag is set separately by
+        ``job_service.request_cancellation`` — this call only bridges the
+        signal to the running adapter.
+        """
+        with self._cancel_lock:
+            event = self._cancel_events.get(job_id)
+        if event is None:
+            return False
+        event.set()
+        return True
+
+    def _register_cancel_event(self, job_id: int) -> threading.Event:
+        event = threading.Event()
+        with self._cancel_lock:
+            self._cancel_events[job_id] = event
+        return event
+
+    def _release_cancel_event(self, job_id: int) -> None:
+        """Cleanup after success, failure, timeout or cancellation (#19)."""
+        with self._cancel_lock:
+            self._cancel_events.pop(job_id, None)
+
+    def cancel_event(self, job_id: int) -> threading.Event | None:
+        with self._cancel_lock:
+            return self._cancel_events.get(job_id)
+
+    # ------------------------------------------------------------------ #
     # Execution
     # ------------------------------------------------------------------ #
     def process_job(self, job_id: int) -> str:
         """Run one job through claim → revalidate → execute → terminal state.
 
-        Returns one of ``"completed"``, ``"failed"``, ``"cancelled"``,
-        ``"skipped"`` (not claimable). Adapter results are the source of
-        truth: only ``status == "completed"`` leads to a completed job.
+        Returns one of ``"completed"``, ``"failed"``, ``"failed-with-retry"``,
+        ``"cancelled"``, ``"expired"``, ``"skipped"`` (not claimable).
+        Adapter results are the source of truth: only ``status ==
+        "completed"`` leads to a completed job. Cleanup (cancel-event
+        release) happens on every path.
         """
+        try:
+            return self._process_job_inner(job_id)
+        finally:
+            self._release_cancel_event(job_id)
+
+    def _process_job_inner(self, job_id: int) -> str:
         claimed = self.claim(job_id)
         if claimed is None:
             return "skipped"
+        cancel_event = self._register_cancel_event(job_id)
+
+        # A cancellation requested between enqueue and claim: skip execution.
+        with self._session_factory() as session:
+            job_row = session.get(ScanJob, job_id)
+            pre_cancelled = bool(job_row.cancel_requested)
+        if pre_cancelled:
+            with self._session_factory() as session:
+                transition_job(
+                    session,
+                    claimed.job_id,
+                    organisation_id=claimed.organisation_id,
+                    new_status="cancelled",
+                    reason="cancelled before execution",
+                    failure_code="cancelled-by-user",
+                    failure_reason="cancelled before execution",
+                )
+            return "cancelled"
 
         ok, code, message, context = self.revalidate(claimed)
         if not ok:
@@ -358,12 +426,12 @@ class JobWorker:
                         session,
                         claimed.job_id,
                         organisation_id=claimed.organisation_id,
-                        new_status="failed",
+                        new_status="expired",
                         reason="deadline passed before execution",
                         failure_code="deadline-exceeded",
                         failure_reason="deadline passed before execution",
                     )
-                return "failed"
+                return "expired"
             deadline_s = remaining
 
         adapter = self._registry.get(claimed.tool_id)
@@ -374,6 +442,7 @@ class JobWorker:
             scope_networks=context["scope_networks"],
             allowed_profiles=context["allowed_profiles"],
             approval_granted=context["approval_granted"],
+            cancel_event=cancel_event,
             deadline_s=deadline_s,
         )
 
@@ -432,10 +501,31 @@ class JobWorker:
                 )
             return "cancelled"
 
-        # failed / timeout — explicit, coded, never silent.
+        # failed / timeout — explicit, coded, never silent. A timeout that
+        # blew the job's absolute deadline is recorded as ``expired`` (the
+        # #19 deadline semantics); other timeouts stay failed/timeout.
         error = result.error or {}
         failure_code = error.get("code") or "internal-error"
         failure_reason = error.get("message") or f"adapter reported status {result.status}"
+
+        deadline_blown = (
+            result.status == "timeout"
+            and claimed.deadline_at is not None
+            and _as_aware(claimed.deadline_at) <= utcnow()
+        )
+        if deadline_blown:
+            with self._session_factory() as session:
+                transition_job(
+                    session,
+                    claimed.job_id,
+                    organisation_id=claimed.organisation_id,
+                    new_status="expired",
+                    reason="deadline exceeded during execution",
+                    failure_code="deadline-exceeded",
+                    failure_reason="deadline exceeded during execution",
+                )
+            return "expired"
+
         with self._session_factory() as session:
             transition_job(
                 session,
@@ -446,7 +536,37 @@ class JobWorker:
                 failure_code=failure_code,
                 failure_reason=failure_reason,
             )
+
+        # Bounded auto-retry for retryable failure codes only (#19): the
+        # retry is a NEW durable job; the chain bound lives in retry_job.
+        if failure_code in RETRYABLE_FAILURE_CODES:
+            retry = self._schedule_retry(claimed)
+            if retry is not None:
+                self.submit(retry.id)
+                return "failed-with-retry"
         return "failed"
+
+    def _schedule_retry(self, claimed: ClaimedJob) -> ScanJob | None:
+        """Create + queue the next bounded retry attempt, or None if refused."""
+        with self._session_factory() as session:
+            retry = retry_job(
+                session,
+                claimed.job_id,
+                organisation_id=claimed.organisation_id,
+            )
+            retry_id = retry.id
+            retry_org = retry.organisation_id
+        for state in ("authorised", "queued"):
+            with self._session_factory() as session:
+                transition_job(
+                    session,
+                    retry_id,
+                    organisation_id=retry_org,
+                    new_status=state,
+                    reason=f"bounded retry of job {claimed.job_id}",
+                )
+        with self._session_factory() as session:
+            return session.get(ScanJob, retry_id)
 
     # ------------------------------------------------------------------ #
     # Thread lifecycle

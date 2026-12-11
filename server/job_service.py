@@ -22,11 +22,15 @@ import re
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from job_lifecycle import (
+    IllegalTransition,
     ORCHESTRATION_FAILURE_CODES,
     STATUS_TIMESTAMP_FIELDS,
+    TERMINAL_STATES,
+    is_terminal,
     validate_transition,
 )
 from job_models import (
@@ -42,6 +46,20 @@ from tools.contract import ERROR_CODES
 #: Closed vocabulary for ``failure_code`` on failed jobs: adapter-level codes
 #: (tools contract v1) plus the orchestration-level codes above.
 ALLOWED_FAILURE_CODES = tuple(sorted(set(ERROR_CODES) | set(ORCHESTRATION_FAILURE_CODES)))
+
+# --- Retry policy (issue #19): bounded and retryable-errors-only ----------
+#: Failure codes worth retrying: transient resource/environment conditions.
+#: Deterministic failures (bad input, out-of-scope targets, denied
+#: authorisation, unsafe output, crashes) are never retried.
+RETRYABLE_FAILURE_CODES = (
+    "spawn-failure",        # transient resource exhaustion at spawn time
+    "timeout",              # transient load / slow target
+    "tool-version-unknown", # transient version-probe failure
+    "worker-lost",          # worker died; a fresh attempt may succeed
+)
+#: Maximum retries per logical job (chain depth via ``retry_of_id``).
+#: Total executions are therefore bounded at MAX_JOB_RETRIES + 1.
+MAX_JOB_RETRIES = 2
 
 _ARG_KEY_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
 
@@ -258,6 +276,13 @@ def transition_job(
             )
         if not isinstance(failure_reason, str) or not failure_reason.strip():
             raise JobError("failure_reason: a non-empty explicit reason is required for failed jobs")
+    elif new_status in TERMINAL_STATES and failure_code is not None:
+        # Informative detail on expired/cancelled/rejected is optional but
+        # must still come from the closed vocabulary when present.
+        if failure_code not in ALLOWED_FAILURE_CODES:
+            raise JobError(
+                f"failure_code: must be one of the closed vocabulary {ALLOWED_FAILURE_CODES}"
+            )
 
     from_status = job.status
     job.status = new_status
@@ -267,6 +292,11 @@ def transition_job(
     if new_status == "failed":
         job.failure_code = failure_code
         job.failure_reason = failure_reason
+    elif new_status in TERMINAL_STATES:
+        if failure_code:
+            job.failure_code = failure_code
+        if failure_reason:
+            job.failure_reason = failure_reason
 
     session.add(
         JobTransition(
@@ -350,6 +380,149 @@ def store_result(
         session.rollback()
         raise
     return job
+
+
+# --------------------------------------------------------------------------- #
+# Idempotent submission (#19): repeated keys never launch duplicate work
+# --------------------------------------------------------------------------- #
+def get_or_create_job(session: Session, **kwargs) -> tuple[ScanJob, bool]:
+    """Idempotent create: resolve an existing job by ``idempotency_key``.
+
+    Returns ``(job, created)``. When a job with the same idempotency key
+    already exists (any status), it is returned unchanged — no duplicate
+    execution is scheduled. Requires ``idempotency_key`` in *kwargs*;
+    without one, behaves exactly like :func:`create_job`.
+    """
+    key = kwargs.get("idempotency_key")
+    if key is None:
+        return create_job(session, **kwargs), True
+    existing = session.execute(
+        select(ScanJob).where(
+            ScanJob.idempotency_key == key,
+            ScanJob.organisation_id == kwargs.get("organisation_id"),
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return existing, False
+    try:
+        return create_job(session, **kwargs), True
+    except IntegrityError:
+        # Lost a race with a concurrent submission — the unique constraint
+        # guarantees exactly one durable row for this key.
+        session.rollback()
+        existing = session.execute(
+            select(ScanJob).where(
+                ScanJob.idempotency_key == key,
+                ScanJob.organisation_id == kwargs.get("organisation_id"),
+            )
+        ).scalar_one()
+        return existing, False
+
+
+# --------------------------------------------------------------------------- #
+# Bounded retries (#19): a retry is a NEW durable job, never a resurrection
+# --------------------------------------------------------------------------- #
+def _retry_depth(session: Session, job: ScanJob) -> int:
+    """Depth of the retry chain ending at *job* (0 = original submission)."""
+    depth = 0
+    cursor = job
+    while cursor.retry_of_id is not None and depth <= MAX_JOB_RETRIES + 1:
+        parent = session.get(ScanJob, cursor.retry_of_id)
+        if parent is None:
+            break
+        cursor = parent
+        depth += 1
+    return depth
+
+
+def retry_job(session: Session, job_id: int, *, organisation_id: int) -> ScanJob:
+    """Create the next bounded retry attempt for a failed, retryable job.
+
+    Rules (documented in docs/JOB_LIFECYCLE.md):
+    - the job must be ``failed`` with a code in RETRYABLE_FAILURE_CODES —
+      deterministic failures are never retried;
+    - the retry chain must be shorter than MAX_JOB_RETRIES;
+    - the retry is a NEW ``created`` job copying the validated execution
+      contract (same scope/adapter/profile/targets/args, same owner) with
+      ``retry_of_id`` pointing at the failed attempt — terminal states stay
+      absorbing.
+    """
+    job = get_job(session, job_id, organisation_id=organisation_id)
+    if job is None:
+        raise JobNotFound(f"job {job_id} not found for organisation {organisation_id}")
+    if job.status != "failed":
+        raise JobError(f"retry_job: job {job_id} is {job.status!r}; only failed jobs can be retried")
+    if job.failure_code not in RETRYABLE_FAILURE_CODES:
+        raise JobError(
+            f"retry_job: failure code {job.failure_code!r} is not retryable "
+            f"(retryable: {RETRYABLE_FAILURE_CODES})"
+        )
+    if _retry_depth(session, job) >= MAX_JOB_RETRIES:
+        raise JobError(
+            f"retry_job: retry bound reached (MAX_JOB_RETRIES={MAX_JOB_RETRIES})"
+        )
+    retry = ScanJob(
+        organisation_id=job.organisation_id,
+        created_by_id=job.created_by_id,
+        scope_id=job.scope_id,
+        tool_id=job.tool_id,
+        profile_id=job.profile_id,
+        targets=list(job.targets or []),
+        args=dict(job.args or {}),
+        status="created",
+        evidence_refs=list(job.evidence_refs or []),
+        retry_of_id=job.id,
+        # A spent deadline is never copied; the profile timeout still applies.
+        deadline_at=None,
+    )
+    session.add(retry)
+    session.commit()
+    return retry
+
+
+# --------------------------------------------------------------------------- #
+# Cancellation (#19): immediate for queued, cooperative for running
+# --------------------------------------------------------------------------- #
+def request_cancellation(
+    session: Session,
+    job_id: int,
+    *,
+    organisation_id: int,
+    actor_id: int | None = None,
+    reason: str = "",
+) -> str:
+    """Cancel a job or request the interruption of a running one.
+
+    - ``queued`` (and any pre-dispatch state): transitions to the
+      ``cancelled`` terminal state immediately; a pending queue entry
+      becomes a no-op because the worker only claims ``queued`` jobs.
+    - ``running``: sets ``cancel_requested``; the worker signals the
+      adapter's cancel event (``JobWorker.request_cancel``) and the adapter
+      returns a ``cancelled`` result which the worker maps to the terminal
+      state. Cancellation of a running job is cooperative at the adapter's
+      defined granularity.
+    - terminal jobs: rejected (absorbing).
+    """
+    job = get_job(session, job_id, organisation_id=organisation_id)
+    if job is None:
+        raise JobNotFound(f"job {job_id} not found for organisation {organisation_id}")
+    if is_terminal(job.status):
+        raise IllegalTransition(job.status, "cancelled")
+    if job.status == "running":
+        job.cancel_requested = True
+        session.commit()
+        return "cancel-requested"
+    transition_job(
+        session,
+        job_id,
+        organisation_id=organisation_id,
+        new_status="cancelled",
+        actor_id=actor_id,
+        reason=reason or "cancelled before dispatch",
+        failure_code="cancelled-by-user",
+        failure_reason=reason or "cancelled before dispatch",
+    )
+    return "cancelled"
 
 
 def deadline_minutes_from_now(minutes: int):

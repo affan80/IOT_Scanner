@@ -76,6 +76,7 @@ Verified by reading the code paths end-to-end (not just the docs):
 | `tests/test_job_lifecycle.py`, `tests/test_job_models.py` | State-machine unit tests + persistence/audit/org-isolation/restart-survival suites | **Added in Project 3 (#17)** |
 | `job_queue.py` | Bounded wake-up queue (DB is the queue of record) + single local worker: atomic claim, execution-time revalidation (org, active creator, live scope, target containment, registered adapter, profile category, intrusive approval), adapter execution, result/evidence persistence, orphan recovery | **Added in Project 3 (#18)** |
 | `tests/test_job_queue.py` | Queue bounds, end-to-end execution against the stub nmap binary, per-rule revalidation, failure/timeout mapping, recovery, thread lifecycle | **Added in Project 3 (#18)** |
+| `tests/test_job_policy.py` | Idempotency (org-scoped keys), bounded retryable-only retries, cancellation semantics, deadline expiry, worker cleanup | **Added in Project 3 (#19)** |
 | `start_realtime.sh` | Root-only realtime startup | Active |
 | `EVENT_LOOP_FIX.md`, `RISK_BACKEND_ACTIVATION.md` | Narrative fix-notes | Superseded by ADR + README — cleanup candidates |
 

@@ -307,23 +307,27 @@ def test_adapter_crash_maps_to_failed_job(factory, seed, scope, worker, monkeypa
     assert job.terminal_at is not None
 
 
-def test_passed_deadline_maps_to_timeout_failure(factory, seed, scope, worker, monkeypatch):
+def test_deadline_blown_during_execution_ends_expired(factory, seed, scope, worker, monkeypatch):
+    """A timeout that blew the job's absolute deadline records ``expired`` (#19)."""
     monkeypatch.setenv("FAKE_DELAY", "3")
     job_id = _queued_job(
         factory, seed, scope["id"],
         deadline_at=utcnow() + timedelta(seconds=1),
     )
-    assert worker.process_job(job_id) == "failed"
+    assert worker.process_job(job_id) == "expired"
     job = _job(factory, job_id)
-    assert job.failure_code == "timeout"
+    assert job.status == "expired"
+    assert job.failure_code == "deadline-exceeded"
+    assert job.terminal_at is not None
 
 
-def test_already_expired_deadline_fails_before_execution(factory, seed, scope, worker):
+def test_already_expired_deadline_ends_expired_before_execution(factory, seed, scope, worker):
     job_id = _queued_job(
         factory, seed, scope["id"], deadline_at=utcnow() - timedelta(seconds=1),
     )
-    assert worker.process_job(job_id) == "failed"
+    assert worker.process_job(job_id) == "expired"
     job = _job(factory, job_id)
+    assert job.status == "expired"
     assert job.failure_code == "deadline-exceeded"
 
 
