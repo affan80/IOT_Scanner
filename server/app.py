@@ -15,14 +15,48 @@ from dotenv import load_dotenv
 
 load_dotenv()
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.getenv("SECRET_KEY", "secret!")
-CORS(app, resources={r"/*": {"origins": "*"}}, supports_credentials=True, methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "Authorization"])
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode='eventlet')
 
-# Initialize Managers
-network_scanner = NetworkScanner()
-wireless_scanner = WirelessScanner()
-bluetooth_scanner = BluetoothScanner()
+# --- Configuration (env-driven; see server/.env.example) ---
+# Development gets a clearly-labelled fallback; production fails fast without a real secret.
+FLASK_ENV = os.getenv("FLASK_ENV", "development")
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if not SECRET_KEY:
+    if FLASK_ENV == "production":
+        raise RuntimeError(
+            "SECRET_KEY must be set via the environment in production. "
+            "See server/.env.example."
+        )
+    SECRET_KEY = "dev-only-insecure-key-do-not-use-in-production"
+app.config['SECRET_KEY'] = SECRET_KEY
+
+# Browser origins allowed to call the API. "*" with supports_credentials=True is unsafe.
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+    if origin.strip()
+]
+CORS(app, resources={r"/*": {"origins": CORS_ORIGINS}}, supports_credentials=True, methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "Authorization"])
+socketio = SocketIO(app, cors_allowed_origins=CORS_ORIGINS, async_mode='eventlet')
+
+# Initialize Managers. Scanner engines degrade gracefully when their external
+# binaries are missing (e.g. nmap) so the API still boots and the dashboard's
+# non-scanner routes keep working; scan attempts then log a clear error.
+def _init_optional_scanner(factory, label):
+    try:
+        return factory()
+    except Exception as exc:
+        print(f"WARNING: {label} unavailable at startup: {exc}")
+        return None
+
+network_scanner = _init_optional_scanner(
+    NetworkScanner, "NetworkScanner (is the nmap binary installed?)"
+)
+wireless_scanner = _init_optional_scanner(
+    WirelessScanner, "WirelessScanner (macOS-only 'airport' CLI)"
+)
+bluetooth_scanner = _init_optional_scanner(
+    BluetoothScanner, "BluetoothScanner (macOS-only 'system_profiler')"
+)
 firewall_manager = FirewallManager(db)
 
 # Traffic Sniffer Setup
@@ -80,6 +114,8 @@ def traffic_callback(packet_info):
                     discovered_ips.add(ip)
                     # Trigger Nmap scan in background
                     def scan_and_store(target_ip):
+                        if network_scanner is None:
+                            return  # nmap unavailable; see startup warning
                         log_event(f"New IP detected: {target_ip}. Initiating Nmap scan...", level='INFO', source='AutoScan')
                         device_info = network_scanner.scan_specific_ip(target_ip)
                         
@@ -139,6 +175,9 @@ def handle_scan_request():
         results = {"network": [], "wireless": [], "bluetooth": []}
         
         def scan_network():
+            if network_scanner is None:
+                log_event("Network scanning unavailable: nmap binary not found", level='ERROR', source='Scanner')
+                return
             log_event("Launching Nmap discovery...", level='INFO', source='Scanner')
             results["network"] = network_scanner.scan_subnet()
             log_event(f"Nmap complete ({len(results['network'])} devices)", level='SUCCESS', source='Scanner')
@@ -441,34 +480,6 @@ def get_tools_status():
     tools_manager.check_installations()
     return jsonify(tools_manager.tools)
 
-if __name__ == '__main__':
-    port = int(os.environ.get("PORT", 5001))
-    print(f"SocketIO Server starting on port {port}")
-    
-    try:
-        # Connect to database using the persistent event loop
-        run_async(connect_db())
-        
-        # Verify connection
-        if not db.is_connected():
-            print("CRITICAL: Failed to connect to database at startup.")
-    except Exception as e:
-        print(f"CRITICAL: Database initialization error: {e}")
-        import traceback
-        traceback.print_exc()
-
-    tools_manager.check_installations()
-    with app.app_context():
-        log_event("Defense Grid Kernel Initialized (MySQL Backend Active)", level='SUCCESS', source='Kernel')
-    
-    try:
-        socketio.run(app, debug=True, port=port, host='0.0.0.0')
-    finally:
-        # Cleanup
-        try:
-            run_async(disconnect_db())
-        except:
-            pass
 @app.route('/api/risk-assessment', methods=['GET'])
 def get_risk_assessment():
     """
@@ -594,3 +605,38 @@ def get_risk_assessment():
         import traceback
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
+
+# NOTE: the entrypoint block stays at the bottom of this file so that every
+# route above is registered before the blocking server call runs. Previously
+# it sat mid-file and routes defined after it (e.g. /api/risk-assessment)
+# were never registered when running `python app.py`.
+if __name__ == '__main__':
+    port = int(os.environ.get("PORT", 5001))
+    print(f"SocketIO Server starting on port {port}")
+
+    try:
+        # Connect to database using the persistent event loop
+        run_async(connect_db())
+
+        # Verify connection
+        if not db.is_connected():
+            print("CRITICAL: Failed to connect to database at startup.")
+    except Exception as e:
+        print(f"CRITICAL: Database initialization error: {e}")
+        import traceback
+        traceback.print_exc()
+
+    tools_manager.check_installations()
+    with app.app_context():
+        log_event("Defense Grid Kernel Initialized (MySQL Backend Active)", level='SUCCESS', source='Kernel')
+
+    # Debug mode is opt-in via FLASK_DEBUG=1 and forced off in production.
+    debug_mode = os.getenv("FLASK_DEBUG", "0") in ("1", "true", "True") and FLASK_ENV != "production"
+    try:
+        socketio.run(app, debug=debug_mode, port=port, host='0.0.0.0')
+    finally:
+        # Cleanup
+        try:
+            run_async(disconnect_db())
+        except:
+            pass
