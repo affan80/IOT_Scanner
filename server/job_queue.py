@@ -616,13 +616,14 @@ class JobWorker:
         return self._thread is not None and self._thread.is_alive()
 
 
-def register_job_worker(app) -> JobWorker:
+def register_job_worker(app, registry=None) -> JobWorker:
     """Build the local worker and attach it to ``app.extensions``.
 
     The worker is constructed always (so tests and operators can drive it),
     but its background thread only starts when ``JOBS_WORKER_AUTOSTART=1``
     is set in the environment. On start, ``recover_orphans`` re-enqueues
-    anything persisted but pending from a previous process.
+    anything persisted but pending from a previous process. *registry*
+    defaults to the platform registry; tests inject a stub registry.
     """
     store = app.extensions.get("security")
     if store is None:
@@ -630,7 +631,7 @@ def register_job_worker(app) -> JobWorker:
             "register_job_worker requires register_security(app) first "
             "(shares the session factory)"
         )
-    worker = JobWorker(store)
+    worker = JobWorker(store, registry=registry)
     app.extensions["job_worker"] = worker
     if os.getenv("JOBS_WORKER_AUTOSTART", "0") == "1":
         worker.recover_orphans()

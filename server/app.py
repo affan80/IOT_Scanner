@@ -66,6 +66,12 @@ register_tools(app)
 from job_queue import register_job_worker  # noqa: E402
 register_job_worker(app)
 
+# --- Job status/history APIs (Project 3, issue #20) ---
+# Org-isolated REST surface: create (idempotent), list, detail, lifecycle
+# history, cancel, bounded retry. Must come after register_job_worker.
+from jobs_api import register_jobs  # noqa: E402
+register_jobs(app)
+
 # Initialize Managers. Scanner engines degrade gracefully when their external
 # binaries are missing (e.g. nmap) so the API still boots and the dashboard's
 # non-scanner routes keep working; scan attempts then log a clear error.

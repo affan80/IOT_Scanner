@@ -77,6 +77,8 @@ Verified by reading the code paths end-to-end (not just the docs):
 | `job_queue.py` | Bounded wake-up queue (DB is the queue of record) + single local worker: atomic claim, execution-time revalidation (org, active creator, live scope, target containment, registered adapter, profile category, intrusive approval), adapter execution, result/evidence persistence, orphan recovery | **Added in Project 3 (#18)** |
 | `tests/test_job_queue.py` | Queue bounds, end-to-end execution against the stub nmap binary, per-rule revalidation, failure/timeout mapping, recovery, thread lifecycle | **Added in Project 3 (#18)** |
 | `tests/test_job_policy.py` | Idempotency (org-scoped keys), bounded retryable-only retries, cancellation semantics, deadline expiry, worker cleanup | **Added in Project 3 (#19)** |
+| `jobs_api.py` | `/api/jobs` create (idempotent, dry-run validated), org-scoped list/detail, append-only history endpoint, cancel + bounded retry; `job.*` audit actions | **Added in Project 3 (#20)** |
+| `tests/test_jobs_api.py` | REST API suites incl. the parent-issue end-to-end authorised discovery on a lab target | **Added in Project 3 (#20)** |
 | `start_realtime.sh` | Root-only realtime startup | Active |
 | `EVENT_LOOP_FIX.md`, `RISK_BACKEND_ACTIVATION.md` | Narrative fix-notes | Superseded by ADR + README — cleanup candidates |
 
